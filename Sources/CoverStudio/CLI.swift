@@ -24,7 +24,7 @@ enum CLIExit {
 /// DMG name, and `--version` cannot disagree.
 ///
 /// Bump it here. Editing the plist in a built `.app` changes nothing that ships.
-let coverStudioVersion = "0.1.13"
+let coverStudioVersion = "0.1.14"
 
 enum CLI {
 
@@ -52,8 +52,11 @@ enum CLI {
       --out-pdf <path>      Write the full wraparound cover as PDF.
       --out-png <path>      Write the full wraparound cover as PNG.
       --out-front <path>    Write the front-cover crop.
-      --front-format <fmt>  jpg (default) or png for --out-front.
-      --front-quality <q>   JPEG quality 0.0-1.0 for --out-front (default 0.95).
+      --out-kindle <path>   Write the ebook front cover: the front panel fitted
+                            to 1600x2400, padded with the spine colour.
+      --front-format <fmt>  jpg (default) or png for --out-front/--out-kindle.
+      --front-quality <q>   JPEG quality 0.0-1.0 for --out-front/--out-kindle
+                            (default 0.95).
       --dpi <n>             DPI recorded in PNG/JPEG output (default 300).
       --bind <pb|hc>        Override binding_type for this run only.
       --guides              Draw trim/spine guide lines into the output.
@@ -120,11 +123,15 @@ enum CLI {
       return CLIExit.usage
     }
 
-    let destinations = [parsed.value("out-pdf"), parsed.value("out-png"), parsed.value("out-front")]
-      .compactMap { $0 }
+    let destinations = [
+      parsed.value("out-pdf"), parsed.value("out-png"), parsed.value("out-front"),
+      parsed.value("out-kindle"),
+    ].compactMap { $0 }
     guard !destinations.isEmpty else {
       FileHandle.standardError.write(
-        Data("render: name at least one output with --out-pdf, --out-png, or --out-front.\n".utf8))
+        Data(
+          "render: name at least one output with --out-pdf, --out-png, --out-front, or --out-kindle.\n"
+            .utf8))
       return CLIExit.usage
     }
 
@@ -232,6 +239,20 @@ enum CLI {
           try CoverExporter.exportPNG(image: front, dpi: dpi, to: url)
         } else {
           try CoverExporter.exportJPG(image: front, dpi: dpi, quality: CGFloat(quality), to: url)
+        }
+        written.append(url.path)
+      }
+
+      if let kindlePath = parsed.value("out-kindle") {
+        guard let cover = renderer.renderEbookCover() else {
+          throw CLIError.renderFailed
+        }
+        let url = URL(fileURLWithPath: kindlePath)
+        try makeParentDirectory(for: url)
+        if frontFormat == "png" {
+          try CoverExporter.exportPNG(image: cover, dpi: dpi, to: url)
+        } else {
+          try CoverExporter.exportJPG(image: cover, dpi: dpi, quality: CGFloat(quality), to: url)
         }
         written.append(url.path)
       }

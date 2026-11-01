@@ -208,6 +208,46 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(frontSize.height, Int((geometry.frontHeightInches * 300).rounded()))
     }
 
+    /// Every ebook cover in the corpus is the same frame, so a shelf does not
+    /// mix shapes. The command that matters to a build script is this one, and
+    /// the number that matters is exact.
+    func testRenderWritesAnEbookCoverAtTheCorpusSize() throws {
+        let project = try makeProject()
+        let kindle = temporaryDirectory!.appendingPathComponent("kindle.jpg")
+
+        XCTAssertEqual(
+            CLI.main(arguments: ["render", project.path, "--out-kindle", kindle.path]),
+            CLIExit.ok)
+
+        let size = try pixelSize(at: kindle)
+        XCTAssertEqual(size.width, 1600)
+        XCTAssertEqual(size.height, 2400)
+    }
+
+    /// A 5 × 8 front panel is 0.625 wide against the frame's 0.667, so the panel
+    /// cannot fill 3:2 without being stretched or cropped. It is padded instead,
+    /// with the spine colour the design already prints beside the front — the
+    /// corner of the export is that colour, not artwork.
+    func testEbookCoverPadsANarrowPanelWithTheSpineColour() throws {
+        let project = try makeProject(trim: "fiveX8")
+        let kindle = temporaryDirectory!.appendingPathComponent("kindle.jpg")
+
+        XCTAssertEqual(
+            CLI.main(arguments: ["render", project.path, "--out-kindle", kindle.path]),
+            CLIExit.ok)
+
+        let corner = try pixelColor(at: kindle, x: 3, y: 3)
+        assertColor(corner, isNear: (0x12, 0x2b, 0x22), "spine colour")
+    }
+
+    /// The export names are a contract with the book builds, which look in
+    /// `cover/` for a named file: the ebook cover has to sit beside the wraps,
+    /// not carry a suffix one of them does not.
+    func testExportNamingPutsKindleInTheBindingPrefixSlot() {
+        XCTAssertEqual(ExportNaming.ebook(base: "cover"), "kindle-cover.jpg")
+        XCTAssertEqual(ExportNaming.ebook(base: "unstuck"), "kindle-unstuck.jpg")
+    }
+
     func testRenderHonorsDPIInTheOutputMetadata() throws {
         let project = try makeProject()
         let output = temporaryDirectory!.appendingPathComponent("dpi.png")
@@ -412,7 +452,8 @@ final class CLITests: XCTestCase {
     /// Build a minimal but valid project: a cover.md plus its front image.
     private func makeProject(
         frontCoverImage: String = "cover/assets/base.png",
-        blurb: String = "A short blurb for the fixture."
+        blurb: String = "A short blurb for the fixture.",
+        trim: String = "fiveX8"
     ) throws -> URL {
         let root = temporaryDirectory!.appendingPathComponent("book-\(UUID().uuidString)", isDirectory: true)
         let coverDirectory = root.appendingPathComponent("cover", isDirectory: true)
@@ -427,7 +468,7 @@ final class CLITests: XCTestCase {
             binding_type: pb
             interior_type: black_white
             paper_type: white
-            trim_size: fiveX8
+            trim_size: \(trim)
             pb_page_count: 173
             page_count: 173
             spine_color: '#122b22'
@@ -468,6 +509,42 @@ final class CLITests: XCTestCase {
             try XCTUnwrap(properties[kCGImagePropertyPixelWidth] as? Int),
             try XCTUnwrap(properties[kCGImagePropertyPixelHeight] as? Int)
         )
+    }
+
+    /// Read one pixel's RGB. The source is a JPEG, so a channel can move a
+    /// little under compression; callers compare with a tolerance.
+    private func pixelColor(at url: URL, x: Int, y: Int) throws -> (Int, Int, Int) {
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        let index = ((height - 1 - y) * width + x) * 4
+        return (Int(pixels[index]), Int(pixels[index + 1]), Int(pixels[index + 2]))
+    }
+
+    private func assertColor(
+        _ actual: (Int, Int, Int),
+        isNear expected: (Int, Int, Int),
+        _ what: String,
+        tolerance: Int = 8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let close =
+            abs(actual.0 - expected.0) <= tolerance
+            && abs(actual.1 - expected.1) <= tolerance
+            && abs(actual.2 - expected.2) <= tolerance
+        XCTAssertTrue(
+            close, "expected \(what) \(expected), got \(actual)", file: file, line: line)
     }
 
     /// Read the MediaBox width/height in points from the PDF's first page.

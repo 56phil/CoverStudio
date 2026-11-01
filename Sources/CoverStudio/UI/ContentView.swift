@@ -12,6 +12,7 @@ struct ContentView: View {
     @AppStorage("exportPDF") private var exportPDF: Bool = true
     @AppStorage("exportPNG") private var exportPNG: Bool = false
     @AppStorage("exportJPG") private var exportJPG: Bool = true
+    @AppStorage("exportKindle") private var exportKindle: Bool = true
     @AppStorage("exportBaseName") private var exportBaseName: String = "cover"
     @AppStorage("exportPrependBinding") private var exportPrependBinding: Bool = false
     /// Export folder for the running export. Always starts at the project's
@@ -105,6 +106,7 @@ struct ContentView: View {
                 exportPDF: $exportPDF,
                 exportPNG: $exportPNG,
                 exportJPG: $exportJPG,
+                exportKindle: $exportKindle,
                 baseName: $exportBaseName,
                 prependBinding: $exportPrependBinding,
                 bindingPrefix: document.data.bindingType.rawValue,
@@ -357,7 +359,7 @@ struct ContentView: View {
     private func exportSelectedFormats() {
         commitPendingFieldEdits()
 
-        guard exportPDF || exportPNG || exportJPG else {
+        guard exportPDF || exportPNG || exportJPG || exportKindle else {
             showAlert(title: "Choose an export format", message: "Select at least one format.")
             return
         }
@@ -409,6 +411,20 @@ struct ContentView: View {
                 let jpgURL = directory.appendingPathComponent("\(outputBaseName).jpg")
                 try CoverExporter.exportJPG(image: frontImage, to: jpgURL)
                 exported.append(jpgURL)
+            }
+
+            if exportKindle {
+                guard let ebookCover = renderer.renderEbookCover() else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                // `kindle` takes the place of the binding prefix: the ebook cover
+                // is neither the paperback nor the hardcover wrap, and putting it
+                // beside `pb-cover.jpg` and `hc-cover.jpg` as `kindle-cover.jpg`
+                // reads as one family instead of a suffix on one of them.
+                let kindleURL = directory.appendingPathComponent(
+                    ExportNaming.ebook(base: trimmedBaseName))
+                try CoverExporter.exportJPG(image: ebookCover, to: kindleURL)
+                exported.append(kindleURL)
             }
 
             showExportOptions = false
@@ -625,6 +641,7 @@ struct ExportOptionsSheet: View {
     @Binding var exportPDF: Bool
     @Binding var exportPNG: Bool
     @Binding var exportJPG: Bool
+    @Binding var exportKindle: Bool
     @Binding var baseName: String
     @Binding var prependBinding: Bool
     let bindingPrefix: String
@@ -641,6 +658,7 @@ struct ExportOptionsSheet: View {
                 Toggle("PDF full cover", isOn: $exportPDF)
                 Toggle("PNG full cover", isOn: $exportPNG)
                 Toggle("JPG front cover", isOn: $exportJPG)
+                Toggle("JPG Kindle cover (1600 × 2400)", isOn: $exportKindle)
             }
 
             HStack {
@@ -668,7 +686,7 @@ struct ExportOptionsSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Export", action: onExport)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!exportPDF && !exportPNG && !exportJPG)
+                    .disabled(!exportPDF && !exportPNG && !exportJPG && !exportKindle)
             }
         }
         .padding(18)
