@@ -723,4 +723,26 @@ struct CoverRenderer {
   let imageRect = CGRect(x: 0, y: 0, width: full.width, height: full.height)
   return full.cropping(to: cropRect.intersection(imageRect))
  }
+
+ // ── Ebook Front ────────────────────────────────────
+
+ /// The front panel at the one frame an ebook edition is allowed to be, on a
+ /// ground of the spine colour. See `EbookCover` for why it pads instead of
+ /// cropping: a 5 × 8 panel is narrower than 3:2, and the extra width is the
+ /// band the design already prints beside the front.
+ ///
+ /// The crop is the trim face, not `renderFrontCrop()`, which for a hardcover
+ /// runs to the outer edge of the cover and so includes the wrap. A store page
+ /// shows the trimmed face or nothing.
+ func renderEbookCover() -> CGImage? {
+  guard let full = renderFullCover(includeGuides: false) else { return nil }
+  let g = geometry
+  let rect = CGRect(
+   x: CGFloat(g.effectiveFrontLeft), y: CGFloat(g.trimTop),
+   width: CGFloat(g.frontWidth), height: CGFloat(g.trimBottom - g.trimTop)
+  )
+  let imageRect = CGRect(x: 0, y: 0, width: full.width, height: full.height)
+  guard let front = full.cropping(to: rect.intersection(imageRect)) else { return nil }
+  return EbookCover.fit(front: front, fill: resolveSpineColor().cgColor)
+ }
 }

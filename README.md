@@ -56,6 +56,10 @@ $BIN render ~/Developer/LaTeX/AllMyBooks/pic \
      --out-png build/pic-cover.png \
      --out-front build/pic-front.jpg
 
+# Render the ebook cover: the front panel at 1600 × 2400, the one frame the
+# whole corpus uses, padded to it with the spine colour rather than cropped.
+$BIN render ~/Developer/LaTeX/AllMyBooks/pic --out-kindle cover/kindle-pic.jpg
+
 # Check the cover without rendering anything.
 $BIN validate ~/Developer/LaTeX/AllMyBooks/pic
 
@@ -71,7 +75,7 @@ positional argument.
 
 | Command | Purpose |
 | --- | --- |
-| `render` | Write the wraparound cover as PDF and/or PNG, and/or the front crop. |
+| `render` | Write the wraparound cover as PDF and/or PNG, and/or the front crop, and/or the ebook cover. |
 | `validate` | Report validation errors and warnings. Renders nothing. |
 | `inspect` | Print the computed geometry. Renders nothing. |
 | `version`, `help` | Print the version or the full usage text. |
@@ -83,8 +87,9 @@ positional argument.
 | `--out-pdf <path>` | Full wraparound cover as PDF, at exact physical size. |
 | `--out-png <path>` | Full wraparound cover as PNG. |
 | `--out-front <path>` | Front-cover crop only. |
-| `--front-format <fmt>` | `jpg` (default) or `png` for `--out-front`. |
-| `--front-quality <q>` | JPEG quality, 0.0–1.0 (default `0.95`). |
+| `--out-kindle <path>` | Ebook cover: the front panel fitted to 1600 × 2400, padded with the spine colour. |
+| `--front-format <fmt>` | `jpg` (default) or `png` for `--out-front` and `--out-kindle`. |
+| `--front-quality <q>` | JPEG quality, 0.0–1.0 (default `0.95`), for `--out-front` and `--out-kindle`. |
 | `--dpi <n>` | DPI recorded in PNG/JPEG output (default `300`). |
 | `--bind <pb\|hc>` | Override the binding for this run only. |
 | `--guides` | Draw trim and spine guides into the output. |
@@ -257,6 +262,25 @@ spine_color_extension_inches: 0.5     # ignored while the percentage is set
 
 `inspect --bind pb` and `inspect --bind hc` report the front width each run uses, so
 the conversion for an existing cover is `percent = 100 × inches ÷ front_width`.
+
+### The ebook cover frame
+
+`--out-kindle` writes the image a store page shows, and it is always the same
+size: 1600 × 2400 px, 3:2. KDP publishes a *range* (1.33–2.2 tall per wide), so
+without a fixed frame every title picks its own shape and a shelf of them reads
+as a mistake. 3:2 is exact for a 6 × 9 trim.
+
+The frame is filled by fitting the front panel inside it and padding the
+remainder with the resolved spine colour — the flat band the design already
+prints beside the front. A 5 × 8 panel is 0.625 wide against the frame's 0.667,
+so the band widens; a panel wider than 3:2 gets a band top and bottom. Nothing
+is cropped out of the panel, which would cut titles that run close to the edge.
+
+The export is the artwork at the panel's native 300 px/in, resampled once into
+the frame; `--dpi` only tags the file. In the GUI the same output is the
+"JPG Kindle cover" toggle in Export Cover, written as `kindle-<name>.jpg` — the
+binding prefix's slot, so a folder of exports reads `pb-cover.pdf`,
+`hc-cover.pdf`, `kindle-cover.jpg` rather than one file carrying a suffix.
 
 ## Repository
 
