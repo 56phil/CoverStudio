@@ -1,5 +1,5 @@
-import Foundation
 import CoreGraphics
+import Foundation
 
 // Headless command-line interface.
 //
@@ -24,7 +24,7 @@ enum CLIExit {
 /// DMG name, and `--version` cannot disagree.
 ///
 /// Bump it here. Editing the plist in a built `.app` changes nothing that ships.
-let coverStudioVersion = "0.1.14"
+let coverStudioVersion = "0.1.15"
 
 enum CLI {
 
@@ -115,7 +115,8 @@ enum CLI {
       return CLIExit.usage
     }
     guard let coverArgument = parsed.coverArgument else {
-      FileHandle.standardError.write(Data("render: a cover file or project directory is required.\n".utf8))
+      FileHandle.standardError.write(
+        Data("render: a cover file or project directory is required.\n".utf8))
       return CLIExit.usage
     }
     if let problem = parsed.problem {
@@ -144,7 +145,8 @@ enum CLI {
     let quality: Double
     if let raw = parsed.value("front-quality") {
       guard let value = Double(raw), value > 0, value <= 1 else {
-        FileHandle.standardError.write(Data("render: --front-quality must be between 0 and 1.\n".utf8))
+        FileHandle.standardError.write(
+          Data("render: --front-quality must be between 0 and 1.\n".utf8))
         return CLIExit.usage
       }
       quality = value
@@ -165,14 +167,18 @@ enum CLI {
 
     do {
       let coverURL = try resolveCover(coverArgument)
-      var data = try ProjectManager.load(from: coverURL)
-
+      var bindingOverride: BindingType? = nil
       if let binding = parsed.value("bind") {
         guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
           FileHandle.standardError.write(Data("render: --bind must be pb or hc.\n".utf8))
           return CLIExit.usage
         }
-        data.bindingType = parsedBinding
+        bindingOverride = parsedBinding
+      }
+      var data = try ProjectManager.load(from: coverURL, bindingOverride: bindingOverride)
+
+      if let bindingOverride {
+        data.bindingType = bindingOverride
       }
 
       // Validation runs before rendering so a broken cover fails loudly rather
@@ -182,7 +188,9 @@ enum CLI {
       if !errors.isEmpty, !parsed.flag("force") {
         report(issues, asJSON: false)
         FileHandle.standardError.write(
-          Data("render: refusing to render \(errors.count) validation error(s). Pass --force to override.\n".utf8))
+          Data(
+            "render: refusing to render \(errors.count) validation error(s). Pass --force to override.\n"
+              .utf8))
         return CLIExit.invalidCover
       }
 
@@ -278,9 +286,10 @@ enum CLI {
       } else {
         for path in written { print(path) }
         for clipped in renderer.diagnostics.clippedText {
-          FileHandle.standardError.write(Data(
-            "warning: \(clipped.block) is clipped — needs \(Int(clipped.renderedHeightPx))px, \(Int(clipped.availableHeightPx))px available (over by \(Int(clipped.overflowPx))px). Reduce its font size or shorten it.\n"
-              .utf8))
+          FileHandle.standardError.write(
+            Data(
+              "warning: \(clipped.block) is clipped — needs \(Int(clipped.renderedHeightPx))px, \(Int(clipped.availableHeightPx))px available (over by \(Int(clipped.overflowPx))px). Reduce its font size or shorten it.\n"
+                .utf8))
         }
       }
       return CLIExit.ok
@@ -291,7 +300,8 @@ enum CLI {
 
   private static func runValidate(_ options: [String]) -> Int32 {
     guard let parsed = Parsed(options), let coverArgument = parsed.coverArgument else {
-      FileHandle.standardError.write(Data("validate: a cover file or project directory is required.\n".utf8))
+      FileHandle.standardError.write(
+        Data("validate: a cover file or project directory is required.\n".utf8))
       return CLIExit.usage
     }
     do {
@@ -299,7 +309,8 @@ enum CLI {
       let data = try ProjectManager.load(from: coverURL)
       let issues = Validation.validate(data, sourceURL: coverURL)
 
-      let failed = issues.contains { $0.severity == .error }
+      let failed =
+        issues.contains { $0.severity == .error }
         || (parsed.flag("strict") && issues.contains { $0.severity == .warning })
 
       report(issues, asJSON: parsed.flag("json"))
@@ -311,18 +322,23 @@ enum CLI {
 
   private static func runInspect(_ options: [String]) -> Int32 {
     guard let parsed = Parsed(options), let coverArgument = parsed.coverArgument else {
-      FileHandle.standardError.write(Data("inspect: a cover file or project directory is required.\n".utf8))
+      FileHandle.standardError.write(
+        Data("inspect: a cover file or project directory is required.\n".utf8))
       return CLIExit.usage
     }
     do {
       let coverURL = try resolveCover(coverArgument)
-      var data = try ProjectManager.load(from: coverURL)
+      var bindingOverride: BindingType? = nil
       if let binding = parsed.value("bind") {
         guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
           FileHandle.standardError.write(Data("inspect: --bind must be pb or hc.\n".utf8))
           return CLIExit.usage
         }
-        data.bindingType = parsedBinding
+        bindingOverride = parsedBinding
+      }
+      var data = try ProjectManager.load(from: coverURL, bindingOverride: bindingOverride)
+      if let bindingOverride {
+        data.bindingType = bindingOverride
       }
       let geometry = try computeGeometry(from: data)
 
@@ -395,7 +411,9 @@ enum CLI {
     if asJSON {
       let payload: [String: Any] = [
         "ok": !issues.contains { $0.severity == .error },
-        "issues": issues.map { ["severity": $0.severity.rawValue, "field": $0.field, "message": $0.message] },
+        "issues": issues.map {
+          ["severity": $0.severity.rawValue, "field": $0.field, "message": $0.message]
+        },
       ]
       emitJSON(payload)
     } else if issues.isEmpty {
@@ -408,8 +426,9 @@ enum CLI {
   }
 
   private static func emitJSON(_ payload: [String: Any]) {
-    guard let data = try? JSONSerialization.data(
-      withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
+    guard
+      let data = try? JSONSerialization.data(
+        withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
       let text = String(data: data, encoding: .utf8)
     else {
       print("{}")

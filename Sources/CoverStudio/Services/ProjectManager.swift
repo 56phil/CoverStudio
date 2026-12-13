@@ -1,19 +1,41 @@
 import Foundation
-import Yams
 import UniformTypeIdentifiers
+import Yams
 
 struct ProjectManager {
     static let coverContentTypes: [UTType] = [
-        UTType(filenameExtension: "md") ?? .plainText,
+        UTType(filenameExtension: "md") ?? .plainText
     ]
 
-    static func load(from url: URL) throws -> CoverData {
+    static func load(from url: URL, bindingOverride: BindingType? = nil) throws -> CoverData {
         let contents = try String(contentsOf: url, encoding: .utf8)
-        let yamlString = try yamlPayload(from: contents)
+        var yamlString = try yamlPayload(from: contents)
+        // The binding-specific fields are resolved *during decode*, from the
+        // file's `binding_type`. Setting `data.bindingType` afterwards changes
+        // the binding but leaves those fields holding the other binding's
+        // values — a `--bind pb` render of an `hc` project drew the hardcover's
+        // bio offsets, which is how three paperback previews came out with the
+        // bio over the epigraph while the exported covers were clean. Forcing
+        // the key before decoding makes the override mean what it says.
+        if let bindingOverride {
+            yamlString = yamlForcingBinding(yamlString, to: bindingOverride)
+        }
         let decoder = YAMLDecoder()
         let data = try decoder.decode(CoverData.self, from: yamlString)
-        migrateIfNeeded(data, to: url)
+        if bindingOverride == nil { migrateIfNeeded(data, to: url) }
         return data
+    }
+
+    /// The same YAML with `binding_type` set to `binding`, added when absent.
+    private static func yamlForcingBinding(_ yaml: String, to binding: BindingType) -> String {
+        var lines = yaml.components(separatedBy: "\n")
+        let value = "binding_type: \(binding.rawValue)"
+        if let i = lines.firstIndex(where: { $0.hasPrefix("binding_type:") }) {
+            lines[i] = value
+        } else {
+            lines.insert(value, at: 0)
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Silently rewrite the file when it was loaded from an older schema version.
@@ -22,8 +44,14 @@ struct ProjectManager {
         // Re-read the raw file to check whether the on-disk schema is outdated.
         let contents = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         let yaml = (try? yamlPayload(from: contents)) ?? ""
-        let versionLine = yaml.components(separatedBy: "\n").first { $0.hasPrefix("schema_version:") }
-        let parsed = versionLine.flatMap { Int($0.replacingOccurrences(of: "schema_version:", with: "").trimmingCharacters(in: .whitespaces)) }
+        let versionLine = yaml.components(separatedBy: "\n").first {
+            $0.hasPrefix("schema_version:")
+        }
+        let parsed = versionLine.flatMap {
+            Int(
+                $0.replacingOccurrences(of: "schema_version:", with: "").trimmingCharacters(
+                    in: .whitespaces))
+        }
         let onDiskVersion = parsed ?? 1
         guard onDiskVersion < currentSchemaVersion else { return }
         try? save(data, to: url)
@@ -124,14 +152,17 @@ struct ProjectManager {
 
     // Find \n--- that ends the line (followed by \n or end-of-string).
     // A bare \n--- mid-token (e.g. \n---key:) is not a valid closing fence.
-    private static func frontmatterClose(in text: String, from start: String.Index) -> Range<String.Index>? {
+    private static func frontmatterClose(in text: String, from start: String.Index) -> Range<
+        String.Index
+    >? {
         var search = start
         while let range = text[search...].range(of: "\n---") {
             let after = range.upperBound
             if after == text.endIndex || text[after] == "\n" {
                 return range
             }
-            guard let next = text.index(range.lowerBound, offsetBy: 1, limitedBy: text.endIndex) else { break }
+            guard let next = text.index(range.lowerBound, offsetBy: 1, limitedBy: text.endIndex)
+            else { break }
             search = next
         }
         return nil
@@ -164,7 +195,8 @@ struct ProjectManager {
 
         let afterFence = closingRange.upperBound
         if afterFence < normalized.endIndex,
-           normalized[afterFence] == "\n" {
+            normalized[afterFence] == "\n"
+        {
             return String(normalized[normalized.index(after: afterFence)...])
         }
         return String(normalized[afterFence...])
@@ -174,11 +206,12 @@ struct ProjectManager {
         let encoder = YAMLEncoder()
         let encoded = try encoder.encode(data)
         guard let existingContents = try? String(contentsOf: url, encoding: .utf8),
-              let existingYAML = try? yamlPayload(from: existingContents),
-              let existingObject = try? Yams.load(yaml: existingYAML),
-              let encodedObject = try? Yams.load(yaml: encoded),
-              var existingMap = existingObject as? [String: Any],
-              let encodedMap = encodedObject as? [String: Any] else {
+            let existingYAML = try? yamlPayload(from: existingContents),
+            let existingObject = try? Yams.load(yaml: existingYAML),
+            let encodedObject = try? Yams.load(yaml: encoded),
+            var existingMap = existingObject as? [String: Any],
+            let encodedMap = encodedObject as? [String: Any]
+        else {
             return encoded
         }
 
