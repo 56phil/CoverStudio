@@ -9,7 +9,7 @@ struct BackTab: View {
  var body: some View {
   Form {
    Section("Blurb") {
-    TextEditor(text: activeBlurb).frame(minHeight: 80, maxHeight: 200).font(.body)
+    CommitOnBlurTextEditor(text: activeBlurb).frame(minHeight: 80, maxHeight: 200).font(.body)
     Button("Load from .txt\u{2026}") { loadText(into: activeBlurb) }
      .buttonStyle(.borderedProminent)
     OffsetRow("Offset", ox: $data.blurbOffsetXInches, oy: $data.blurbOffsetYInches)
@@ -20,19 +20,19 @@ struct BackTab: View {
    }
 
    Section("Quote") {
-    TextEditor(text: $data.quote).frame(minHeight: 50, maxHeight: 100).font(.body)
+    CommitOnBlurTextEditor(text: $data.quote).frame(minHeight: 50, maxHeight: 100).font(.body)
     OffsetRow("Offset", ox: $data.quoteOffsetXInches, oy: $data.quoteOffsetYInches)
     FontSizeRow(
      label: "Font size", points: activeQuoteFontSize,
      defaultPoints: CoverLayoutDefaults.backQuoteFontSizePoints, range: 12...72)
-    TextField("Attribution", text: $data.quoteAttribution)
+    CommitOnBlurTextField("Attribution", text: $data.quoteAttribution)
     OffsetRow(
      "Attr offset", ox: $data.quoteAttributionOffsetXInches, oy: $data.quoteAttributionOffsetYInches
     )
    }
 
    Section("Author Bio") {
-    TextEditor(text: activeBio).frame(minHeight: 80, maxHeight: 160).font(.body)
+    CommitOnBlurTextEditor(text: activeBio).frame(minHeight: 80, maxHeight: 160).font(.body)
     Button("Load from .txt\u{2026}") { loadText(into: activeBio) }
      .buttonStyle(.borderedProminent)
     OffsetRow("Offset", ox: $data.authorBioOffsetXInches, oy: $data.authorBioOffsetYInches)
@@ -48,7 +48,7 @@ struct BackTab: View {
 
    Section("Author Photo") {
     HStack {
-     TextField("Photo path (optional)", text: $data.authorPhoto).truncationMode(.middle)
+     CommitOnBlurTextField("Photo path (optional)", text: $data.authorPhoto).truncationMode(.middle)
      Button("Choose\u{2026}") { chooseAuthorPhoto() }
       .buttonStyle(.borderless)
       .controlSize(.small)
@@ -93,7 +93,11 @@ struct BackTab: View {
   Binding(
    get: { data.bindingType == .hc ? data.hcBlurbFontSizePoints : data.blurbFontSizePoints },
    set: {
-    if data.bindingType == .hc { data.hcBlurbFontSizePoints = $0 } else { data.blurbFontSizePoints = $0 }
+    if data.bindingType == .hc {
+     data.hcBlurbFontSizePoints = $0
+    } else {
+     data.blurbFontSizePoints = $0
+    }
    }
   )
  }
@@ -102,7 +106,11 @@ struct BackTab: View {
   Binding(
    get: { data.bindingType == .hc ? data.hcQuoteFontSizePoints : data.quoteFontSizePoints },
    set: {
-    if data.bindingType == .hc { data.hcQuoteFontSizePoints = $0 } else { data.quoteFontSizePoints = $0 }
+    if data.bindingType == .hc {
+     data.hcQuoteFontSizePoints = $0
+    } else {
+     data.quoteFontSizePoints = $0
+    }
    }
   )
  }
@@ -141,6 +149,9 @@ struct BackTab: View {
  }
 
  private func loadText(into binding: Binding<String>) {
+  // Commit the field's draft first: the click that opened this panel may not have
+  // taken focus away yet, and a late blur would overwrite the loaded text.
+  FieldEditCoordinator.shared.commitAll()
   let panel = NSOpenPanel()
   panel.allowedContentTypes = [.plainText]
   panel.canChooseFiles = true
@@ -154,6 +165,7 @@ struct BackTab: View {
  }
 
  private func chooseAuthorPhoto() {
+  FieldEditCoordinator.shared.commitAll()
   let panel = NSOpenPanel()
   panel.allowedContentTypes = [.png, .jpeg, .tiff, .bmp, .heic]
   panel.canChooseFiles = true

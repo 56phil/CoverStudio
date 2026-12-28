@@ -24,6 +24,10 @@ spine guides (**⌘G** toggles the guides). The status line under the preview sh
 binding, trim, units, and any error or warning count — hover a count to read the
 messages.
 
+Text is applied when you leave a field or press Return, not on every keystroke, so a
+title is one undo step rather than one per letter; Save, Export, Reload and closing the
+window commit whatever field you are still in.
+
 A render that fails shows its error instead of the cover. A failure after a successful
 render keeps the last cover on screen with a banner saying it is stale.
 

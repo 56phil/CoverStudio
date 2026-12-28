@@ -25,6 +25,7 @@ CoverStudio is early software. It can already:
 - Use an installed font, or a font file kept beside the project.
 - Take the page count from the typeset interior PDF, from the Setup tab or the command line.
 - Ask before closing a window or quitting with unsaved edits.
+- Apply text edits when you leave the field, so undo steps once per edit instead of once per letter.
 - Check a cover before rendering: required art, hex colours, font names, the paper the interior offers, and the spine against the page count.
 - Report copy that had to be clipped, on the back cover and on the spine.
 - Export the full wraparound cover as PDF or PNG, the front cover as JPEG, and the ebook cover at 1600 × 2400.

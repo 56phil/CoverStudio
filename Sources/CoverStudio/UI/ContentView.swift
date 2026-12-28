@@ -169,6 +169,7 @@ struct ContentView: View {
     /// Asked by the window's close button and by Quit. Saving can be cancelled — a
     /// save panel, or a failed write — in which case the close is refused too.
     private func confirmClose() -> Bool {
+        commitPendingFieldEdits()
         guard isDirty else { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes before closing?"
@@ -194,10 +195,14 @@ struct ContentView: View {
     }
 
     private func commitPendingFieldEdits() {
+        // Text fields keep their draft until focus leaves, and a command has to act on
+        // what is on screen even while the field still has focus.
+        FieldEditCoordinator.shared.commitAll()
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
     private func loadDocument() {
+        commitPendingFieldEdits()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = ProjectManager.coverContentTypes
         panel.canChooseFiles = true
@@ -223,6 +228,7 @@ struct ContentView: View {
     }
 
     private func reloadDocument() {
+        commitPendingFieldEdits()
         let reloadURL: URL?
         if let url = currentFileURL {
             reloadURL = url
@@ -289,6 +295,7 @@ struct ContentView: View {
     }
 
     private func selectProjectRoot() {
+        commitPendingFieldEdits()
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -360,6 +367,7 @@ struct ContentView: View {
     /// not dirty, cannot undo into the previous document, and does not get reopened
     /// on the next launch.
     private func newDocument() {
+        commitPendingFieldEdits()
         document.data = CoverData()
         currentFileURL = nil
         previewResetID = UUID()
