@@ -22,9 +22,10 @@ CoverStudio is early software. It can already:
 - Tune spine text, spine color, and color extension, in inches or as a percentage of the cover width so the band scales across trims.
 - Place back-cover blurb, quote, author bio, and author photo.
 - Set the back-cover blurb, quote, and bio font sizes, per binding (paperback and hardcover independently).
-- Export the full wraparound cover as PDF; a PNG copy is written alongside it automatically.
-- Export a front-cover crop as JPEG.
-- Write exports to the project's `cover` folder, creating it when absent; the export sheet can redirect a single run elsewhere.
+- Check a cover before rendering: required art, hex colours, font names, the paper the interior offers, and the spine against the page count.
+- Report copy that had to be clipped, on the back cover and on the spine.
+- Export the full wraparound cover as PDF or PNG, the front cover as JPEG, and the ebook cover at 1600 × 2400.
+- Write exports to the project's `cover` folder, creating it when absent; the export sheet can redirect a single run elsewhere, and the work runs in the background.
 - Run headless: `render`, `validate`, and `inspect` subcommands for scripts and CI.
 
 The app is being developed against real book projects, so compatibility with
@@ -67,9 +68,8 @@ $BIN validate ~/Developer/LaTeX/AllMyBooks/pic
 $BIN inspect ~/Developer/LaTeX/AllMyBooks/pic
 ```
 
-A project directory is enough: the tool finds `cover/cover.md` inside it. You
-can also point straight at the file, or use `--cover <path>` instead of a
-positional argument.
+A project directory is enough: the tool finds `cover/cover.md` inside it. The
+`cover` folder itself, the file, and `--cover <path>` all work too.
 
 ### Commands
 
@@ -93,7 +93,7 @@ positional argument.
 | `--dpi <n>` | DPI recorded in PNG/JPEG output (default `300`). |
 | `--bind <pb\|hc>` | Override the binding for this run only. |
 | `--guides` | Draw trim and spine guides into the output. |
-| `--no-fit` | Skip regenerating `<base>-fitted.png`. |
+| `--no-fit` | Skip the `<base>-fitted.png` cache beside the front art; it is only rewritten when the panel, fit mode, or source changes. |
 | `--force` | Render even when validation reports errors. |
 | `--json` | Machine-readable output on stdout. |
 
@@ -113,12 +113,51 @@ positional argument.
 $BIN validate ./my-book --strict || exit 1
 ```
 
+### Strictness
+
+The CLI rejects what it does not understand instead of ignoring it. An unknown
+option (`--stict` for `--strict`), a value option with nothing after it, and a
+value that is really the next option are all usage errors. `--help` and
+`--version` also work after a subcommand, so `render --help` prints the usage
+instead of complaining about a missing cover.
+
+`--json` holds on every path a script can take. A refused render prints a
+`{"ok": false, "issues": …}` document on stdout and exits 2, and
+`validate --strict --json` reports `"ok": false` when warnings failed the run, so
+`ok` and the exit code never disagree. `validate` and `inspect` write nothing at
+all: they render nothing and do not touch the project file.
+
+### What `validate` checks
+
+Errors stop a render unless `--force` is passed; warnings are reported and can
+gate a build with `--strict`.
+
+Errors:
+
+- The front cover image path is missing, or the file it names does not exist.
+- `color_title`, `color_body`, or `spine_color` is not a hex colour (`auto` is allowed for the spine).
+- `paper_type` is not one the interior and binding offer — colour interiors print on white only, and hardcovers have no groundwood.
+- A hardcover is missing part of its template, a custom trim is not positive, or the page count is under 24.
+
+Warnings:
+
+- A configured `font_title`, `font_bold`, `font_regular`, or `font_italic` does not resolve through `NSFont(name:)`. The renderer would substitute a system font, and the cover would change typeface.
+- A scale is zero or negative, a font size is under 6pt, the blurb is empty, or the author photo path does not exist.
+- The spine width disagrees with the page count by more than 0.02in — the mistake that prints a wrap which does not fit the book.
+
+Clipping is reported when the cover renders, not by `validate`: it depends on the
+drawn text. See [Truncation is reported](#truncation-is-reported).
+
 ### What the tool will not do
 
-It reads the project and writes only the files you name. It never saves
+It reads the project and writes the files you name. The one exception is a
+`<base>-fitted.png` cache beside the front art, rewritten only when the panel,
+the fit mode, or the source changes (`--no-fit` skips it). It never saves
 `cover.md`, so running it cannot rewrite your project behind your back. That
 matters because CoverStudio's editor holds the whole document in memory and a
-save from a stale copy can silently drop blurb, bio, and other fields.
+save from a stale copy can silently drop blurb, bio, and other fields. Loading
+is read-only as well: a file written by an older schema is upgraded the next
+time you save it in the window, not when you open or validate it.
 
 Two notes on rendering headless:
 
@@ -180,6 +219,20 @@ it detects a block whose *height* overflows; it cannot detect a blurb pushed
 under the author photo by an offset, which is a positioning problem rather than
 a size one.
 
+## Text Placement
+
+The front title, subtitle, and author sit at layout constants plus per-field
+offsets, and the offsets are stored per binding: nudging the hardcover title
+leaves the paperback's where it was. The back-cover blocks and the spine work the
+same way.
+
+Each line is anchored from the bottom of its line box, which is how the covers in
+the corpus were composed, so an existing project keeps the placement it was
+approved with. The renderer only intervenes when type would cross a trim line: a
+title too tall for the space above the trim is pushed down instead of being cut,
+and spine copy is sized down to fit between its anchor and the other spine line.
+Copy that still does not fit is reported, in the window and through `clipped`.
+
 ## Build And Run
 
 From the repository root:
@@ -218,6 +271,29 @@ certificate. See `RELEASE.md` for the release checklist.
 Unsigned early-test builds can still be shared with trusted testers. See
 `UNSIGNED_INSTALL.md` for the first-launch steps macOS may require.
 
+## Tests
+
+```sh
+swift test
+```
+
+The suite is plain XCTest and runs in a few seconds. It covers the geometry, the
+validation rules, the CLI contracts, and the renderer at the pixel level,
+including whole-cover golden images in `Tests/CoverStudioTests/Goldens`. After an
+intentional visual change, regenerate those and review the diff:
+
+```sh
+COVERSTUDIO_WRITE_GOLDENS=1 swift test --filter RendererGoldenTests
+```
+
+The goldens are drawn in Arial and Arial Black, so they assume a stock macOS font
+set; the comparison allows for a different antialiasing stack but fails a layout
+shift of a tenth of an inch. `.github/workflows/ci.yml` runs `swift build` and
+`swift test` on every push to `main` and every pull request.
+
+`AUDIT.md` records the review that produced the current behavior, finding by
+finding, with the test that pins each one.
+
 ## Project Layout
 
 A typical book project can look like this:
@@ -234,7 +310,7 @@ Cover control files are Markdown documents that begin with YAML frontmatter:
 
 ```yaml
 ---
-schema_version: 1
+schema_version: 2
 binding_type: hc
 trim_size: 6x9
 front_cover_image: cover/assets/base.png
