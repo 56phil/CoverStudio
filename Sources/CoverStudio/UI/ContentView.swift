@@ -481,6 +481,8 @@ private struct PreviewDetailView: View {
     @State private var coverHeightInches: Double = 12.125
     @State private var errorMessage: String?
     @State private var validationIssues: [Validation.Issue] = []
+    /// Blocks the last render had to cut, so the status line can say so.
+    @State private var clippedBlocks: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -502,7 +504,9 @@ private struct PreviewDetailView: View {
                 widthInches: coverWidthInches, heightInches: coverHeightInches
             )
             .id(resetID)
-            StatusLine(data: data, projectRoot: projectRoot, validationIssues: validationIssues)
+            StatusLine(
+                data: data, projectRoot: projectRoot, validationIssues: validationIssues,
+                clippedBlocks: clippedBlocks)
         }
         .onChange(of: data) { _, _ in scheduleRender() }
         // Reload bumps `resetID` even when cover.md is byte-identical, so regenerated
@@ -543,8 +547,10 @@ private struct PreviewDetailView: View {
             previewImage = image
             coverWidthInches = geometry.totalWidthInches
             coverHeightInches = geometry.totalHeightInches
+            clippedBlocks = renderer.diagnostics.clippedText.map(\.block)
             errorMessage = nil
         } catch {
+            clippedBlocks = []
             errorMessage = error.localizedDescription
         }
     }
@@ -554,6 +560,7 @@ struct StatusLine: View {
     let data: CoverData
     let projectRoot: String?
     let validationIssues: [Validation.Issue]
+    let clippedBlocks: [String]
 
     private var errorCount: Int { validationIssues.filter { $0.severity == .error }.count }
     private var warningCount: Int { validationIssues.filter { $0.severity == .warning }.count }
@@ -592,6 +599,20 @@ struct StatusLine: View {
                 .help(
                     validationIssues.filter { $0.severity == .warning }
                         .map { "\($0.field): \($0.message)" }.joined(separator: "\n"))
+            }
+            // Copy the renderer had to cut. The headless command prints the same, so
+            // the window and a script agree about a cover that lost text.
+            if !clippedBlocks.isEmpty {
+                Divider().frame(height: 14)
+                Label(
+                    "\(clippedBlocks.count) clipped",
+                    systemImage: "scissors"
+                )
+                .foregroundColor(.orange)
+                .help(
+                    "Copy that did not fit: \(clippedBlocks.joined(separator: ", ")). "
+                        + "Shorten it, reduce its font size, or move it."
+                )
             }
         }
         .font(.caption)

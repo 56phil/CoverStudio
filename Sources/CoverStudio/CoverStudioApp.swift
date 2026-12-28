@@ -12,7 +12,42 @@ struct CoverStudioApp: App {
                 .frame(minWidth: 900, minHeight: 680)
         }
         .windowResizability(.contentSize)
-        .commands { DocumentCommands() }
+        .commands {
+            DocumentCommands()
+            HelpCommands()
+        }
+
+        Window("CoverStudio Help", id: "help") {
+            HelpView()
+                .frame(minWidth: 520, minHeight: 420)
+        }
+        .defaultSize(width: 760, height: 680)
+
+        Window("Command-Line Usage", id: "cli-usage") {
+            CLIUsageView()
+                .frame(minWidth: 480, minHeight: 360)
+        }
+        .defaultSize(width: 720, height: 720)
+    }
+}
+
+/// Help ▸ CoverStudio Help and Command-Line Usage.
+///
+/// The help page ships with the app, so it works offline; the usage window renders
+/// `CLI.usageText`, the same string the terminal prints.
+private struct HelpCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button("CoverStudio Help") {
+                openWindow(id: "help")
+            }
+            .keyboardShortcut("?", modifiers: .command)
+            Button("Command-Line Usage") {
+                openWindow(id: "cli-usage")
+            }
+        }
     }
 }
 

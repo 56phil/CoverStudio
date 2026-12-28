@@ -26,6 +26,7 @@ CoverStudio is early software. It can already:
 - Report copy that had to be clipped, on the back cover and on the spine.
 - Export the full wraparound cover as PDF or PNG, the front cover as JPEG, and the ebook cover at 1600 × 2400.
 - Write exports to the project's `cover` folder, creating it when absent; the export sheet can redirect a single run elsewhere, and the work runs in the background.
+- Show the guide in the app with **⌘?**, and the full command-line usage from the Help menu.
 - Run headless: `render`, `validate`, and `inspect` subcommands for scripts and CI.
 
 The app is being developed against real book projects, so compatibility with
@@ -36,6 +37,13 @@ existing cover metadata matters as much as the native UI.
 - macOS 14 or newer
 - Xcode command line tools
 - Swift 5.10 or newer
+
+## Help
+
+In the app, **⌘?** opens the guide — Help ▸ CoverStudio Help — and Help ▸
+Command-Line Usage shows the same usage text the terminal prints. The guide ships
+inside the app, so it works offline. From a terminal, `CoverStudio help` prints the
+usage and `CoverStudio --version` the version.
 
 ## Headless Use
 
