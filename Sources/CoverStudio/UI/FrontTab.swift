@@ -6,6 +6,7 @@ struct FrontTab: View {
     @Binding var data: CoverData
     let sourceURL: URL?
     @State private var isDropTargeted: Bool = false
+    @State private var thumbnail: NSImage?
 
     var body: some View {
         Form {
@@ -50,7 +51,7 @@ struct FrontTab: View {
                                     .fill(
                                         isDropTargeted
                                             ? Color.accentColor.opacity(0.08) : Color.clear))
-                        if let ns = resolvedThumbnail() {
+                        if let ns = thumbnail {
                             Image(nsImage: ns).resizable().aspectRatio(contentMode: .fit).frame(
                                 height: 80
                             ).cornerRadius(6)
@@ -107,7 +108,8 @@ struct FrontTab: View {
 
             Section("Title") {
                 TextField(text: $data.title, prompt: Text("Book Title")) { Text("Title") }
-                CenterAxisRow(centerX: activeTitleCenterX, centerY: activeTitleCenterY)
+                CenterAxisRow(
+                    subject: "Title", centerX: activeTitleCenterX, centerY: activeTitleCenterY)
                 ScaleRow("Scale", scale: activeTitleScale)
                 OffsetRow("Offset", ox: activeTitleOffsetX, oy: activeTitleOffsetY)
             }
@@ -116,12 +118,16 @@ struct FrontTab: View {
                 TextField(text: $data.subtitle, prompt: Text("Subtitle (optional)")) {
                     Text("Subtitle")
                 }
-                CenterAxisRow(centerX: activeSubtitleCenterX, centerY: activeSubtitleCenterY)
+                CenterAxisRow(
+                    subject: "Subtitle", centerX: activeSubtitleCenterX,
+                    centerY: activeSubtitleCenterY)
                 HStack {
                     Text("Size").frame(width: 50, alignment: .leading)
                     Slider(value: activeSubtitleScale, in: 0.25...3.0, step: 0.05)
+                        .accessibilityLabel("Subtitle scale")
                     TextField("Scale", value: activeSubtitleScale, format: .number)
                         .frame(width: 56)
+                        .accessibilityLabel("Subtitle scale value")
                     Text("x")
                         .foregroundColor(.secondary)
                 }
@@ -130,238 +136,148 @@ struct FrontTab: View {
 
             Section("Author") {
                 TextField(text: $data.authorName, prompt: Text("Author Name")) { Text("Author") }
-                CenterAxisRow(centerX: activeAuthorCenterX, centerY: activeAuthorCenterY)
+                CenterAxisRow(
+                    subject: "Author", centerX: activeAuthorCenterX, centerY: activeAuthorCenterY)
                 ScaleRow("Scale", scale: activeAuthorScale)
                 OffsetRow("Offset", ox: activeAuthorOffsetX, oy: activeAuthorOffsetY)
             }
 
         }
+        .task(id: thumbnailKey) {
+            // Decoded once per image, small, off the main thread: the old path
+            // re-read the full-size art on every body evaluation.
+            thumbnail = nil
+            guard let key = thumbnailKey else { return }
+            let image = await Task.detached(priority: .utility) {
+                ImageThumbnail.load(atPath: key.path, maxPixelSize: 320)
+            }.value
+            guard !Task.isCancelled else { return }
+            thumbnail = image
+        }
+    }
+
+    /// The resolved art path and its modification date, so replacing the file in
+    /// place refreshes the preview without re-reading it on every keystroke.
+    private struct ThumbnailKey: Equatable {
+        let path: String
+        let modified: Date?
+    }
+
+    private var thumbnailKey: ThumbnailKey? {
+        guard !data.frontCoverImage.isEmpty else { return nil }
+        let resolved = ProjectManager.resolveImagePath(data.frontCoverImage, relativeTo: sourceURL)
+        let modified =
+            (try? FileManager.default.attributesOfItem(atPath: resolved))?[.modificationDate]
+            as? Date
+        return ThumbnailKey(path: resolved, modified: modified)
+    }
+
+    // ── Routed bindings ────────────────────────────────────────────────
+    // The model stores front-cover geometry per binding. These map the active binding
+    // onto one control in one place, instead of seventeen hand-written copies that a
+    // new binding type would silently desynchronise.
+
+    private func routed(
+        _ paperback: WritableKeyPath<CoverData, Double>,
+        _ hardcover: WritableKeyPath<CoverData, Double>
+    ) -> Binding<Double> {
+        Binding(
+            get: { data[keyPath: data.bindingType == .hc ? hardcover : paperback] },
+            set: { data[keyPath: data.bindingType == .hc ? hardcover : paperback] = $0 }
+        )
+    }
+
+    private func routed(
+        _ paperback: WritableKeyPath<CoverData, Bool>,
+        _ hardcover: WritableKeyPath<CoverData, Bool>
+    ) -> Binding<Bool> {
+        Binding(
+            get: { data[keyPath: data.bindingType == .hc ? hardcover : paperback] },
+            set: { data[keyPath: data.bindingType == .hc ? hardcover : paperback] = $0 }
+        )
     }
 
     private var activeImageOffsetX: Binding<Double> {
-        Binding(
-            get: { data.resolvedImageOffsetX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontImageOffsetXInches = $0
-                } else {
-                    data.frontCoverImageOffsetXInches = $0
-                }
-            }
-        )
+        routed(\.frontCoverImageOffsetXInches, \.hcFrontImageOffsetXInches)
     }
 
     private var activeImageOffsetY: Binding<Double> {
-        Binding(
-            get: { data.resolvedImageOffsetY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontImageOffsetYInches = $0
-                } else {
-                    data.frontCoverImageOffsetYInches = $0
-                }
-            }
-        )
+        routed(\.frontCoverImageOffsetYInches, \.hcFrontImageOffsetYInches)
     }
 
     private var activeTitleOffsetX: Binding<Double> {
-        Binding(
-            get: { data.resolvedOffsetX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontTitleOffsetXInches = $0
-                } else {
-                    data.frontTitleOffsetXInches = $0
-                }
-            }
-        )
+        routed(\.frontTitleOffsetXInches, \.hcFrontTitleOffsetXInches)
     }
 
     private var activeTitleOffsetY: Binding<Double> {
-        Binding(
-            get: { data.resolvedOffsetY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontTitleOffsetYInches = $0
-                } else {
-                    data.frontTitleOffsetYInches = $0
-                }
-            }
-        )
+        routed(\.frontTitleOffsetYInches, \.hcFrontTitleOffsetYInches)
     }
 
     private var activeTitleCenterX: Binding<Bool> {
-        Binding(
-            get: { data.resolvedTitleCenterX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontTitleCenterX = $0
-                } else {
-                    data.frontTitleCenterX = $0
-                }
-            }
-        )
+        routed(\.frontTitleCenterX, \.hcFrontTitleCenterX)
     }
 
     private var activeTitleCenterY: Binding<Bool> {
-        Binding(
-            get: { data.resolvedTitleCenterY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontTitleCenterY = $0
-                } else {
-                    data.frontTitleCenterY = $0
-                }
-            }
-        )
+        routed(\.frontTitleCenterY, \.hcFrontTitleCenterY)
     }
 
     private var activeSubtitleOffsetX: Binding<Double> {
-        Binding(
-            get: { data.resolvedSubtitleOffsetX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontSubtitleOffsetXInches = $0
-                } else {
-                    data.frontSubtitleOffsetXInches = $0
-                }
-            }
-        )
+        routed(\.frontSubtitleOffsetXInches, \.hcFrontSubtitleOffsetXInches)
     }
 
     private var activeSubtitleOffsetY: Binding<Double> {
-        Binding(
-            get: { data.resolvedSubtitleOffsetY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontSubtitleOffsetYInches = $0
-                } else {
-                    data.frontSubtitleOffsetYInches = $0
-                }
-            }
-        )
+        routed(\.frontSubtitleOffsetYInches, \.hcFrontSubtitleOffsetYInches)
     }
 
     private var activeSubtitleCenterX: Binding<Bool> {
-        Binding(
-            get: { data.resolvedSubtitleCenterX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontSubtitleCenterX = $0
-                } else {
-                    data.frontSubtitleCenterX = $0
-                }
-            }
-        )
+        routed(\.frontSubtitleCenterX, \.hcFrontSubtitleCenterX)
     }
 
     private var activeSubtitleCenterY: Binding<Bool> {
-        Binding(
-            get: { data.resolvedSubtitleCenterY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontSubtitleCenterY = $0
-                } else {
-                    data.frontSubtitleCenterY = $0
-                }
-            }
-        )
+        routed(\.frontSubtitleCenterY, \.hcFrontSubtitleCenterY)
     }
 
     private var activeSubtitleScale: Binding<Double> {
-        Binding(
-            get: { data.resolvedSubtitleScale() },
-            set: {
-                let value = max($0, 0.1)
-                if data.bindingType == .hc {
-                    data.hcFrontSubtitleScale = value
-                } else {
-                    data.frontSubtitleScale = value
-                }
-            }
-        )
+        let base = routed(\.frontSubtitleScale, \.hcFrontSubtitleScale)
+        return Binding(get: { base.wrappedValue }, set: { base.wrappedValue = max($0, 0.1) })
     }
 
     private var activeAuthorCenterX: Binding<Bool> {
-        Binding(
-            get: { data.resolvedAuthorCenterX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontAuthorCenterX = $0
-                } else {
-                    data.frontAuthorCenterX = $0
-                }
-            }
-        )
+        routed(\.frontAuthorCenterX, \.hcFrontAuthorCenterX)
     }
 
     private var activeAuthorCenterY: Binding<Bool> {
-        Binding(
-            get: { data.resolvedAuthorCenterY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontAuthorCenterY = $0
-                } else {
-                    data.frontAuthorCenterY = $0
-                }
-            }
-        )
+        routed(\.frontAuthorCenterY, \.hcFrontAuthorCenterY)
     }
 
     private var activeAuthorOffsetX: Binding<Double> {
-        Binding(
-            get: { data.resolvedAuthorOffsetX() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontAuthorOffsetXInches = $0
-                } else {
-                    data.frontAuthorOffsetXInches = $0
-                }
-            }
-        )
+        routed(\.frontAuthorOffsetXInches, \.hcFrontAuthorOffsetXInches)
     }
 
     private var activeAuthorOffsetY: Binding<Double> {
-        Binding(
-            get: { data.resolvedAuthorOffsetY() },
-            set: {
-                if data.bindingType == .hc {
-                    data.hcFrontAuthorOffsetYInches = $0
-                } else {
-                    data.frontAuthorOffsetYInches = $0
-                }
-            }
-        )
+        routed(\.frontAuthorOffsetYInches, \.hcFrontAuthorOffsetYInches)
     }
 
     private var activeTitleScale: Binding<Double> {
-        Binding(
-            get: { data.resolvedTitleScale() },
-            set: { setActiveTitleScale(max($0, 0.1)) }
-        )
+        let base = routed(\.frontTitleScale, \.hcFrontTitleScale)
+        return Binding(get: { base.wrappedValue }, set: { base.wrappedValue = max($0, 0.1) })
     }
 
     private var activeAuthorScale: Binding<Double> {
-        Binding(
-            get: { data.resolvedAuthorScale() },
-            set: { setActiveAuthorScale(max($0, 0.1)) }
-        )
+        let base = routed(\.frontAuthorScale, \.hcFrontAuthorScale)
+        return Binding(get: { base.wrappedValue }, set: { base.wrappedValue = max($0, 0.1) })
     }
 
     private func setActiveTitleScale(_ value: Double) {
-        if data.bindingType == .hc {
-            data.hcFrontTitleScale = value
-        } else {
-            data.frontTitleScale = value
-        }
+        let path: WritableKeyPath<CoverData, Double> =
+            data.bindingType == .hc ? \.hcFrontTitleScale : \.frontTitleScale
+        data[keyPath: path] = value
     }
 
     private func setActiveAuthorScale(_ value: Double) {
-        if data.bindingType == .hc {
-            data.hcFrontAuthorScale = value
-        } else {
-            data.frontAuthorScale = value
-        }
+        let path: WritableKeyPath<CoverData, Double> =
+            data.bindingType == .hc ? \.hcFrontAuthorScale : \.frontAuthorScale
+        data[keyPath: path] = value
     }
 
     /// Status row: shows when a fitted copy exists for the current image.
@@ -378,12 +294,6 @@ struct FrontTab: View {
                     .help(path)
             }
         }
-    }
-
-    private func resolvedThumbnail() -> NSImage? {
-        guard !data.frontCoverImage.isEmpty else { return nil }
-        let resolved = ProjectManager.resolveImagePath(data.frontCoverImage, relativeTo: sourceURL)
-        return NSImage(contentsOfFile: resolved)
     }
 
     private func chooseImage() {
@@ -427,14 +337,17 @@ struct ScaleRow: View {
         HStack {
             Text(label).frame(width: 50, alignment: .leading)
             Slider(value: $scale, in: 0.25...2.0, step: 0.05)
+                .accessibilityLabel("\(label) scale")
             TextField("×", value: $scale, format: .number)
                 .frame(width: 56)
+                .accessibilityLabel("\(label) scale value")
             Text("×").foregroundColor(.secondary)
         }
     }
 }
 
 struct CenterAxisRow: View {
+    var subject: String = "Text"
     @Binding var centerX: Bool
     @Binding var centerY: Bool
 
@@ -442,7 +355,9 @@ struct CenterAxisRow: View {
         HStack {
             Text("Center").frame(width: 50, alignment: .leading)
             Toggle("X", isOn: $centerX)
+                .accessibilityLabel("\(subject) centered horizontally")
             Toggle("Y", isOn: $centerY)
+                .accessibilityLabel("\(subject) centered vertically")
         }
     }
 }
@@ -464,8 +379,10 @@ struct OffsetRow: View {
             Text(label).frame(width: 50, alignment: .leading)
             TextField("X (in)", value: $ox, format: .number)
                 .frame(width: 100)
+                .accessibilityLabel("\(label) horizontal offset")
             TextField("Y (in)", value: $oy, format: .number)
                 .frame(width: 100)
+                .accessibilityLabel("\(label) vertical offset")
         }
     }
 }

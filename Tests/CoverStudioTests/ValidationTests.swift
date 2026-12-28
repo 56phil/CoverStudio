@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 
@@ -152,6 +153,126 @@ final class ValidationTests: XCTestCase {
             $0.field.hasPrefix("template_") && $0.severity == .error
         }
         XCTAssertTrue(templateErrors.isEmpty)
+    }
+
+    // MARK: - Colors, scales, spine width
+
+    func testMalformedSpineColorIsAnError() {
+        var data = CoverData()
+        data.spineColor = "#6C171"
+
+        let issues = Validation.validate(data)
+
+        XCTAssertTrue(
+            issues.contains { $0.field == "spine_color" && $0.severity == .error },
+            "A short hex value used to reach NSColor and render black without a word")
+    }
+
+    func testAutoSpineColorIsAccepted() {
+        var data = CoverData()
+        data.spineColor = "auto"
+        XCTAssertFalse(Validation.validate(data).contains { $0.field == "spine_color" })
+    }
+
+    func testMalformedHexParsesToBlackInsteadOfASurpriseColor() {
+        // `#1234` used to scan as 0x1234, painting an arbitrary colour.
+        XCTAssertEqual(NSColor(hex: "#1234").hexString, "#000000")
+        XCTAssertEqual(NSColor(hex: "#GGGGGG").hexString, "#000000")
+        XCTAssertEqual(NSColor(hex: "daa520").hexString, "#daa520")
+    }
+
+    func testHexStringRoundsRatherThanTruncates() {
+        let gray = NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+        XCTAssertEqual(gray.hexString, "#808080", "0.5 × 255 is 127.5 and must round up")
+    }
+
+    func testNegativeOrZeroSubtitleScaleIsReported() {
+        var data = CoverData()
+        data.frontSubtitleScale = -1
+
+        XCTAssertTrue(Validation.validate(data).contains { $0.field == "front_subtitle_scale" })
+    }
+
+    func testSpineWidthThatDisagreesWithThePageCountIsReported() {
+        var data = CoverData()
+        data.bindingType = .pb
+        data.pbPageCount = 200
+        data.customSpineWidthInches = 1.0
+
+        let issues = Validation.validate(data)
+
+        XCTAssertTrue(
+            issues.contains {
+                $0.field == "custom_spine_width_inches" && $0.severity == .warning
+            },
+            "200 pages of white paper give 0.450in, not 1.000in")
+    }
+
+    func testMatchingSpineWidthIsNotReported() {
+        var data = CoverData()
+        data.bindingType = .pb
+        data.pbPageCount = 200
+        data.customSpineWidthInches = 200 * 0.002252
+
+        XCTAssertFalse(
+            Validation.validate(data).contains { $0.field == "custom_spine_width_inches" })
+    }
+
+    func testTemplateSpineThatDisagreesWithThePageCountIsReported() {
+        var data = CoverData()
+        data.bindingType = .hc
+        data.hcPageCount = 200
+        data.materializeHardcoverTemplate()
+        XCTAssertFalse(Validation.validate(data).contains { $0.field == "template_spine_width" })
+
+        // The real failure this exists for: the template was cut for another page count.
+        data.hcPageCount = 109
+        XCTAssertTrue(Validation.validate(data).contains { $0.field == "template_spine_width" })
+    }
+
+    func testMissingFontIsReported() {
+        // fd's cover.md asks for EBGaramond12-AllSC, which is a TeX font name. The
+        // renderer substituted Helvetica and said nothing; the committed export still
+        // had the Garamond.
+        var data = CoverData()
+        data.fontBold = "EBGaramond12-AllSC"
+
+        let issues = Validation.validate(data)
+
+        XCTAssertTrue(
+            issues.contains { $0.field == "font_bold" && $0.severity == .warning },
+            "A font the system cannot resolve must be reported")
+    }
+
+    func testInstalledFontIsNotReported() {
+        var data = CoverData()
+        data.fontTitle = "Arial"
+        XCTAssertFalse(Validation.validate(data).contains { $0.field == "font_title" })
+    }
+
+    func testPaperTheInteriorCannotUseIsAnError() {
+        var data = CoverData()
+        data.bindingType = .pb
+        data.interiorType = .standardColor
+        data.paperType = .cream
+
+        XCTAssertTrue(
+            Validation.validate(data).contains {
+                $0.field == "paper_type" && $0.severity == .error
+            },
+            "Standard Color prints on white only")
+    }
+
+    func testGroundwoodPaperIsAnErrorForHardcover() {
+        var data = CoverData()
+        data.bindingType = .hc
+        data.paperType = .groundwood
+
+        XCTAssertTrue(Validation.validate(data).contains { $0.field == "paper_type" })
+    }
+
+    func testUnsetFontsAreNotReported() {
+        XCTAssertFalse(Validation.validate(CoverData()).contains { $0.field.hasPrefix("font_") })
     }
 
     // MARK: - Helpers

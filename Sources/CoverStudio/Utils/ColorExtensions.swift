@@ -1,12 +1,19 @@
 import AppKit
 
 extension NSColor {
+    /// Parses `#rrggbb` or `rrggbb`.
+    ///
+    /// Anything else becomes black: a cover must still draw, and `Validation` reports
+    /// a malformed colour before it gets here. The old parser accepted any digit count,
+    /// so `#1234` silently became a different colour and `#GGGGGG` became black with no
+    /// diagnostic at all.
     convenience init(hex: String) {
-        var hex = hex.trimmingCharacters(in: .whitespaces).uppercased()
-        if hex.hasPrefix("#") { hex.removeFirst() }
-        let scanner = Scanner(string: hex)
-        var rgb: UInt64 = 0
-        scanner.scanHexInt64(&rgb)
+        var value = hex.trimmingCharacters(in: .whitespaces).uppercased()
+        if value.hasPrefix("#") { value.removeFirst() }
+        guard value.count == 6, let rgb = UInt64(value, radix: 16) else {
+            self.init(red: 0, green: 0, blue: 0, alpha: 1)
+            return
+        }
         self.init(
             red: CGFloat((rgb >> 16) & 0xFF) / 255,
             green: CGFloat((rgb >> 8) & 0xFF) / 255,
@@ -17,9 +24,11 @@ extension NSColor {
 
     var hexString: String {
         guard let rgb = usingColorSpace(.sRGB) else { return "#000000" }
-        let r = Int(rgb.redComponent * 255)
-        let g = Int(rgb.greenComponent * 255)
-        let b = Int(rgb.blueComponent * 255)
-        return String(format: "#%02x%02x%02x", r, g, b)
+        func channel(_ component: CGFloat) -> Int {
+            Int((min(max(component, 0), 1) * 255).rounded())
+        }
+        return String(
+            format: "#%02x%02x%02x",
+            channel(rgb.redComponent), channel(rgb.greenComponent), channel(rgb.blueComponent))
     }
 }

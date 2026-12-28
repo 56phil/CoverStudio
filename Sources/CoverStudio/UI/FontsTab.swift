@@ -165,10 +165,12 @@ struct HexColorRow: View {
                 )
             )
             .labelsHidden()
+            .accessibilityLabel(label)
 
             TextField("#RRGGBB", text: $hex)
                 .font(.system(.body, design: .monospaced))
                 .frame(minWidth: 130, idealWidth: 150, maxWidth: .infinity)
+                .accessibilityLabel("\(label) hex value")
                 .onChange(of: hex) { _, newValue in
                     var cleaned = newValue.trimmingCharacters(in: .whitespaces).uppercased()
                     if cleaned.hasPrefix("#") { cleaned.removeFirst() }

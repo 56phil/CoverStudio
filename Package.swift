@@ -5,10 +5,10 @@ let package = Package(
     name: "CoverStudio",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "CoverStudio", targets: ["CoverStudio"]),
+        .executable(name: "CoverStudio", targets: ["CoverStudio"])
     ],
     dependencies: [
-        .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.0"),
+        .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.0")
     ],
     targets: [
         .executableTarget(
@@ -20,7 +20,8 @@ let package = Package(
         .testTarget(
             name: "CoverStudioTests",
             dependencies: ["CoverStudio", "Yams"],
-            path: "Tests/CoverStudioTests"
+            path: "Tests/CoverStudioTests",
+            exclude: ["Goldens"]
         ),
     ]
 )

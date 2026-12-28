@@ -3,6 +3,33 @@ import Yams
 
 let currentSchemaVersion = 2
 
+/// One geometry value that each binding stores independently.
+///
+/// `hardcover` is nil while the hardcover has no value of its own, so it keeps
+/// following the paperback. That is what makes `binding_type` a presentation
+/// choice: switching it in the editor cannot rewrite the other binding's layout.
+struct PerBinding: Equatable {
+    var paperback: Double = 0
+    var hardcover: Double?
+
+    func resolved(_ binding: BindingType) -> Double {
+        binding == .hc ? (hardcover ?? paperback) : paperback
+    }
+
+    mutating func set(_ value: Double, for binding: BindingType) {
+        if binding == .hc {
+            hardcover = value
+        } else {
+            paperback = value
+        }
+    }
+
+    mutating func reset() {
+        paperback = 0
+        hardcover = nil
+    }
+}
+
 struct CoverData: Codable, Equatable {
     var schemaVersion: Int = currentSchemaVersion
 
@@ -194,29 +221,104 @@ struct CoverData: Codable, Equatable {
     /// width. Non-zero wins over `spineColorExtensionInches`, so the band keeps its
     /// proportion when the paperback and the hardcover are different trims.
     var spineColorExtensionPercent: Double = 0.0
-    var spineTitleOffsetXInches: Double = 0.0
-    var spineTitleOffsetYInches: Double = 0.0
-    var spineAuthorOffsetXInches: Double = 0.0
-    var spineAuthorOffsetYInches: Double = 0.0
+    var spineTitleOffsetX = PerBinding()
+    var spineTitleOffsetY = PerBinding()
+    var spineAuthorOffsetX = PerBinding()
+    var spineAuthorOffsetY = PerBinding()
 
-    // Back cover — text (blurb/bio are per-binding; geometry offsets below are binding-routed at decode)
+    // Routed through the active binding. Reading while the editor shows the
+    // hardcover returns the hardcover's own value, or the paperback's when it has
+    // none; writing stores it under the active binding only.
+    var spineTitleOffsetXInches: Double {
+        get { spineTitleOffsetX.resolved(bindingType) }
+        set { spineTitleOffsetX.set(newValue, for: bindingType) }
+    }
+    var spineTitleOffsetYInches: Double {
+        get { spineTitleOffsetY.resolved(bindingType) }
+        set { spineTitleOffsetY.set(newValue, for: bindingType) }
+    }
+    var spineAuthorOffsetXInches: Double {
+        get { spineAuthorOffsetX.resolved(bindingType) }
+        set { spineAuthorOffsetX.set(newValue, for: bindingType) }
+    }
+    var spineAuthorOffsetYInches: Double {
+        get { spineAuthorOffsetY.resolved(bindingType) }
+        set { spineAuthorOffsetY.set(newValue, for: bindingType) }
+    }
+
+    // Back cover — text (the blurb and bio text is per binding)
     var blurb: String = ""
-    var hcBlurb: String = ""
-    var blurbOffsetXInches: Double = 0.0
-    var blurbOffsetYInches: Double = 0.0
-    var blurbWidthInches: Double = 0.0
+    /// Set only when the hardcover has its own copy; nil means it follows `blurb`,
+    /// so an absent hc_blurb stays absent instead of being frozen on the next save.
+    private var hcBlurbOverride: String?
+    var hcBlurb: String {
+        get { hcBlurbOverride ?? blurb }
+        set { hcBlurbOverride = newValue }
+    }
     var quote: String = ""
     var quoteAttribution: String = ""
-    var quoteOffsetXInches: Double = 0.0
-    var quoteOffsetYInches: Double = 0.0
     var quoteAttributionOffsetXInches: Double = 0.0
     var quoteAttributionOffsetYInches: Double = 0.0
     var authorBio: String = ""
-    var hcAuthorBio: String = ""
-    var authorBioOffsetXInches: Double = 0.0
-    var authorBioOffsetYInches: Double = 0.0
-    var authorBioWidthInches: Double = 0.0
+    private var hcAuthorBioOverride: String?
+    var hcAuthorBio: String {
+        get { hcAuthorBioOverride ?? authorBio }
+        set { hcAuthorBioOverride = newValue }
+    }
     var authorBioParagraphGapPoints: Double = CoverLayoutDefaults.backAuthorBioParagraphGapPoints
+
+    // Back cover — layout geometry, stored per binding and routed by `bindingType`.
+    var blurbOffsetX = PerBinding()
+    var blurbOffsetY = PerBinding()
+    var blurbWidth = PerBinding()
+    var quoteOffsetX = PerBinding()
+    var quoteOffsetY = PerBinding()
+    var authorBioOffsetX = PerBinding()
+    var authorBioOffsetY = PerBinding()
+    var authorBioWidth = PerBinding()
+    var authorPhotoOffsetX = PerBinding()
+    var authorPhotoOffsetY = PerBinding()
+
+    var blurbOffsetXInches: Double {
+        get { blurbOffsetX.resolved(bindingType) }
+        set { blurbOffsetX.set(newValue, for: bindingType) }
+    }
+    var blurbOffsetYInches: Double {
+        get { blurbOffsetY.resolved(bindingType) }
+        set { blurbOffsetY.set(newValue, for: bindingType) }
+    }
+    var blurbWidthInches: Double {
+        get { blurbWidth.resolved(bindingType) }
+        set { blurbWidth.set(newValue, for: bindingType) }
+    }
+    var quoteOffsetXInches: Double {
+        get { quoteOffsetX.resolved(bindingType) }
+        set { quoteOffsetX.set(newValue, for: bindingType) }
+    }
+    var quoteOffsetYInches: Double {
+        get { quoteOffsetY.resolved(bindingType) }
+        set { quoteOffsetY.set(newValue, for: bindingType) }
+    }
+    var authorBioOffsetXInches: Double {
+        get { authorBioOffsetX.resolved(bindingType) }
+        set { authorBioOffsetX.set(newValue, for: bindingType) }
+    }
+    var authorBioOffsetYInches: Double {
+        get { authorBioOffsetY.resolved(bindingType) }
+        set { authorBioOffsetY.set(newValue, for: bindingType) }
+    }
+    var authorBioWidthInches: Double {
+        get { authorBioWidth.resolved(bindingType) }
+        set { authorBioWidth.set(newValue, for: bindingType) }
+    }
+    var authorPhotoOffsetXInches: Double {
+        get { authorPhotoOffsetX.resolved(bindingType) }
+        set { authorPhotoOffsetX.set(newValue, for: bindingType) }
+    }
+    var authorPhotoOffsetYInches: Double {
+        get { authorPhotoOffsetY.resolved(bindingType) }
+        set { authorPhotoOffsetY.set(newValue, for: bindingType) }
+    }
 
     // Back cover — text sizes, per binding, in points at the render DPI.
     // 0 means "use the default", so a cover.md written before these existed
@@ -231,8 +333,6 @@ struct CoverData: Codable, Equatable {
     // Back cover — image
     var authorPhoto: String = ""
     var authorPhotoScaleInches: Double = CoverLayoutDefaults.backAuthorPhotoSizeInches
-    var authorPhotoOffsetXInches: Double = 0.0
-    var authorPhotoOffsetYInches: Double = 0.0
     var authorPhotoShape: AuthorPhotoShape = .circle
     var authorPhotoCropOffsetX: Double = 0.0  // -1…+1, shifts crop window left/right within source image
     var authorPhotoCropOffsetY: Double = 0.0  // -1…+1, shifts crop window up/down within source image
@@ -300,27 +400,113 @@ struct CoverData: Codable, Equatable {
         spineTextOffsetInches = 0.0
         spineColorExtensionInches = CoverLayoutDefaults.spineColorExtensionInches
         spineColorExtensionPercent = 0.0
-        spineTitleOffsetXInches = 0.0
-        spineTitleOffsetYInches = 0.0
-        spineAuthorOffsetXInches = 0.0
-        spineAuthorOffsetYInches = 0.0
+        spineTitleOffsetX.reset()
+        spineTitleOffsetY.reset()
+        spineAuthorOffsetX.reset()
+        spineAuthorOffsetY.reset()
 
-        blurbOffsetXInches = 0.0
-        blurbOffsetYInches = 0.0
-        blurbWidthInches = 0.0
-        quoteOffsetXInches = 0.0
-        quoteOffsetYInches = 0.0
+        blurbOffsetX.reset()
+        blurbOffsetY.reset()
+        blurbWidth.reset()
+        quoteOffsetX.reset()
+        quoteOffsetY.reset()
         quoteAttributionOffsetXInches = 0.0
         quoteAttributionOffsetYInches = 0.0
-        authorBioOffsetXInches = 0.0
-        authorBioOffsetYInches = 0.0
-        authorBioWidthInches = 0.0
+        authorBioOffsetX.reset()
+        authorBioOffsetY.reset()
+        authorBioWidth.reset()
         authorBioParagraphGapPoints = CoverLayoutDefaults.backAuthorBioParagraphGapPoints
         authorPhotoScaleInches = CoverLayoutDefaults.backAuthorPhotoSizeInches
-        authorPhotoOffsetXInches = 0.0
-        authorPhotoOffsetYInches = 0.0
+        authorPhotoOffsetX.reset()
+        authorPhotoOffsetY.reset()
         authorPhotoCropOffsetX = 0.0
         authorPhotoCropOffsetY = 0.0
+    }
+
+    /// The paper types this interior and binding actually offer. KDP prints colour
+    /// interiors on white only, and hardcovers do not come in groundwood.
+    var availablePaperTypes: [PaperType] {
+        PaperType.options(for: interiorType, binding: bindingType)
+    }
+
+    /// Trim dimensions in inches, resolving the custom case.
+    var resolvedTrimDimensions: (width: Double, height: Double) {
+        trimSize == .custom
+            ? (customTrimWidthInches, customTrimHeightInches)
+            : trimSize.dimensions
+    }
+
+    /// Switch between a preset trim and a custom one.
+    ///
+    /// `platform_preset` used only to show or hide the picker, so turning it off hid
+    /// every trim control while the preset stayed in effect. This moves `trim_size`
+    /// too: off seeds the custom fields with the current size, on snaps to the nearest
+    /// preset for the binding.
+    mutating func setUsesPresetTrim(_ enabled: Bool) {
+        let presets =
+            (bindingType == .pb
+            ? TrimPreset.paperbackPresets()
+            : TrimPreset.hardcoverPresets())
+            .filter { $0 != .custom }
+        let (width, height) = resolvedTrimDimensions
+        if enabled {
+            trimSize =
+                presets.min {
+                    abs($0.dimensions.width - width) + abs($0.dimensions.height - height)
+                        < abs($1.dimensions.width - width) + abs($1.dimensions.height - height)
+                } ?? trimSize
+        } else {
+            customTrimWidthInches = width
+            customTrimHeightInches = height
+            trimSize = .custom
+        }
+        platformPreset = enabled
+    }
+
+    /// Move `paperType` to an option this interior supports.
+    ///
+    /// Switching Interior to Standard Color while Cream was selected left a paper
+    /// type with no spine multiplier: the picker looked valid, and the preview and
+    /// export failed with a geometry error instead.
+    mutating func clampPaperTypeToAvailable() {
+        let options = availablePaperTypes
+        if !options.contains(paperType) {
+            paperType = options.first ?? .white
+        }
+    }
+
+    /// KDP's estimates for this trim, from the one place that computes them.
+    var hardcoverDefaults: HCDefaults {
+        let (width, height): (Double, Double) =
+            trimSize == .custom
+            ? (customTrimWidthInches, customTrimHeightInches)
+            : trimSize.dimensions
+        return HCDefaults(trimWidth: width, trimHeight: height)
+    }
+
+    /// Fill every hardcover template value the printer's calculator would supply.
+    ///
+    /// The template fields show these estimates as placeholders, but nothing stored
+    /// them, so switching a paperback project to hardcover displayed plausible
+    /// numbers and then failed to render for want of the template. Only missing
+    /// values are filled: a value that came from the printer's template wins.
+    mutating func materializeHardcoverTemplate() {
+        guard bindingType == .hc else { return }
+        let defaults = hardcoverDefaults
+        let pages = resolvedPageCount()
+        if templateFullCoverWidth == nil {
+            templateFullCoverWidth = defaults.fullWidth(
+                for: pages, interior: interiorType, paper: paperType)
+        }
+        templateFullCoverHeight = templateFullCoverHeight ?? defaults.fullHeight
+        templateFrontCoverWidth = templateFrontCoverWidth ?? defaults.frontWidth
+        templateFrontCoverHeight = templateFrontCoverHeight ?? defaults.frontHeight
+        if templateSpineWidth == nil {
+            templateSpineWidth = defaults.spineWidth(
+                for: pages, interior: interiorType, paper: paperType)
+        }
+        templateHingeWidth = templateHingeWidth ?? defaults.hingeWidth
+        templateWrapWidth = templateWrapWidth ?? defaults.wrapWidth
     }
 
     // ── Coding Keys — bridge snake_case (legacy Python) and camelCase (Swift) ──
@@ -381,18 +567,15 @@ struct CoverData: Codable, Equatable {
         case pbFrontTitleOffsetYInches = "pb_front_title_offset_y_inches"
         case pbFrontTitleCenterX = "pb_front_title_center_x"
         case pbFrontTitleCenterY = "pb_front_title_center_y"
-        case pbFrontTitleCentered = "pb_front_title_centered"
         case pbFrontSubtitleOffsetXInches = "pb_front_subtitle_offset_x_inches"
         case pbFrontSubtitleOffsetYInches = "pb_front_subtitle_offset_y_inches"
         case pbFrontSubtitleCenterX = "pb_front_subtitle_center_x"
         case pbFrontSubtitleCenterY = "pb_front_subtitle_center_y"
-        case pbFrontSubtitleCentered = "pb_front_subtitle_centered"
         case pbFrontSubtitleScale = "pb_front_subtitle_scale"
         case pbFrontAuthorOffsetXInches = "pb_front_author_offset_x_inches"
         case pbFrontAuthorOffsetYInches = "pb_front_author_offset_y_inches"
         case pbFrontAuthorCenterX = "pb_front_author_center_x"
         case pbFrontAuthorCenterY = "pb_front_author_center_y"
-        case pbFrontAuthorCentered = "pb_front_author_centered"
 
         // Binding-specific CodingKeys for legacy hc_ prefixed fields
         case hcFrontImageOffsetXInches = "hc_front_image_offset_x_inches"
@@ -649,35 +832,55 @@ struct CoverData: Codable, Equatable {
         )
         frontAuthorScale = container.doubleOrOne(.frontAuthorScale)
 
-        hcFrontImageOffsetXInches = container.doubleOrZero(.hcFrontImageOffsetXInches)
-        hcFrontImageOffsetYInches = container.doubleOrZero(.hcFrontImageOffsetYInches)
-        hcFrontTitleOffsetXInches = container.doubleOrZero(.hcFrontTitleOffsetXInches)
-        hcFrontTitleOffsetYInches = container.doubleOrZero(.hcFrontTitleOffsetYInches)
+        // A hardcover with no hc_front_* keys follows the canonical front-cover values,
+        // the same way its blurb and bio follow the paperback text. Without the
+        // fallback a hand-written hardcover cover.md rendered every front offset at 0.
+        hcFrontImageOffsetXInches = container.doubleOrDefault(
+            .hcFrontImageOffsetXInches, defaultValue: frontCoverImageOffsetXInches)
+        hcFrontImageOffsetYInches = container.doubleOrDefault(
+            .hcFrontImageOffsetYInches, defaultValue: frontCoverImageOffsetYInches)
+        hcFrontTitleOffsetXInches = container.doubleOrDefault(
+            .hcFrontTitleOffsetXInches, defaultValue: frontTitleOffsetXInches)
+        hcFrontTitleOffsetYInches = container.doubleOrDefault(
+            .hcFrontTitleOffsetYInches, defaultValue: frontTitleOffsetYInches)
         hcFrontTitleCenterX = container.boolOrDefault(
             .hcFrontTitleCenterX,
-            defaultValue: container.boolOrDefault(.hcFrontTitleCentered, defaultValue: false))
+            defaultValue: container.boolOrDefault(
+                .hcFrontTitleCentered, defaultValue: frontTitleCenterX))
         hcFrontTitleCenterY = container.boolOrDefault(
             .hcFrontTitleCenterY,
-            defaultValue: container.boolOrDefault(.hcFrontTitleCentered, defaultValue: false))
-        hcFrontSubtitleOffsetXInches = container.doubleOrZero(.hcFrontSubtitleOffsetXInches)
-        hcFrontSubtitleOffsetYInches = container.doubleOrZero(.hcFrontSubtitleOffsetYInches)
+            defaultValue: container.boolOrDefault(
+                .hcFrontTitleCentered, defaultValue: frontTitleCenterY))
+        hcFrontSubtitleOffsetXInches = container.doubleOrDefault(
+            .hcFrontSubtitleOffsetXInches, defaultValue: frontSubtitleOffsetXInches)
+        hcFrontSubtitleOffsetYInches = container.doubleOrDefault(
+            .hcFrontSubtitleOffsetYInches, defaultValue: frontSubtitleOffsetYInches)
         hcFrontSubtitleCenterX = container.boolOrDefault(
             .hcFrontSubtitleCenterX,
-            defaultValue: container.boolOrDefault(.hcFrontSubtitleCentered, defaultValue: false))
+            defaultValue: container.boolOrDefault(
+                .hcFrontSubtitleCentered, defaultValue: frontSubtitleCenterX))
         hcFrontSubtitleCenterY = container.boolOrDefault(
             .hcFrontSubtitleCenterY,
-            defaultValue: container.boolOrDefault(.hcFrontSubtitleCentered, defaultValue: false))
-        hcFrontAuthorOffsetXInches = container.doubleOrZero(.hcFrontAuthorOffsetXInches)
-        hcFrontAuthorOffsetYInches = container.doubleOrZero(.hcFrontAuthorOffsetYInches)
+            defaultValue: container.boolOrDefault(
+                .hcFrontSubtitleCentered, defaultValue: frontSubtitleCenterY))
+        hcFrontAuthorOffsetXInches = container.doubleOrDefault(
+            .hcFrontAuthorOffsetXInches, defaultValue: frontAuthorOffsetXInches)
+        hcFrontAuthorOffsetYInches = container.doubleOrDefault(
+            .hcFrontAuthorOffsetYInches, defaultValue: frontAuthorOffsetYInches)
         hcFrontAuthorCenterX = container.boolOrDefault(
             .hcFrontAuthorCenterX,
-            defaultValue: container.boolOrDefault(.hcFrontAuthorCentered, defaultValue: false))
+            defaultValue: container.boolOrDefault(
+                .hcFrontAuthorCentered, defaultValue: frontAuthorCenterX))
         hcFrontAuthorCenterY = container.boolOrDefault(
             .hcFrontAuthorCenterY,
-            defaultValue: container.boolOrDefault(.hcFrontAuthorCentered, defaultValue: false))
-        hcFrontTitleScale = container.doubleOrOne(.hcFrontTitleScale)
-        hcFrontSubtitleScale = container.doubleOrDefault(.hcFrontSubtitleScale, defaultValue: 1.0)
-        hcFrontAuthorScale = container.doubleOrOne(.hcFrontAuthorScale)
+            defaultValue: container.boolOrDefault(
+                .hcFrontAuthorCentered, defaultValue: frontAuthorCenterY))
+        hcFrontTitleScale = container.doubleOrDefault(
+            .hcFrontTitleScale, defaultValue: frontTitleScale)
+        hcFrontSubtitleScale = container.doubleOrDefault(
+            .hcFrontSubtitleScale, defaultValue: frontSubtitleScale)
+        hcFrontAuthorScale = container.doubleOrDefault(
+            .hcFrontAuthorScale, defaultValue: frontAuthorScale)
 
         spineText = container.boolOrTrue(.spineText)
         spineColor = container.stringOrAuto(.spineColor)
@@ -687,94 +890,57 @@ struct CoverData: Codable, Equatable {
             defaultValue: CoverLayoutDefaults.spineColorExtensionInches
         )
         spineColorExtensionPercent = container.doubleOrZero(.spineColorExtensionPercent)
-        spineTitleOffsetXInches = container.bindingDouble(
-            canonical: .spineTitleOffsetXInches,
-            paperback: .pbSpineTitleOffsetXInches,
-            hardcover: .hcSpineTitleOffsetXInches,
-            bindingType: bindingType
-        )
-        spineTitleOffsetYInches = container.bindingDouble(
-            canonical: .spineTitleOffsetYInches,
-            paperback: .pbSpineTitleOffsetYInches,
-            hardcover: .hcSpineTitleOffsetYInches,
-            bindingType: bindingType
-        )
-        spineAuthorOffsetXInches = container.bindingDouble(
-            canonical: .spineAuthorOffsetXInches,
-            paperback: .pbSpineAuthorOffsetXInches,
-            hardcover: .hcSpineAuthorOffsetXInches,
-            bindingType: bindingType
-        )
-        spineAuthorOffsetYInches = container.bindingDouble(
-            canonical: .spineAuthorOffsetYInches,
-            paperback: .pbSpineAuthorOffsetYInches,
-            hardcover: .hcSpineAuthorOffsetYInches,
-            bindingType: bindingType
-        )
+        spineTitleOffsetX = container.perBinding(
+            canonical: .spineTitleOffsetXInches, paperback: .pbSpineTitleOffsetXInches,
+            hardcover: .hcSpineTitleOffsetXInches)
+        spineTitleOffsetY = container.perBinding(
+            canonical: .spineTitleOffsetYInches, paperback: .pbSpineTitleOffsetYInches,
+            hardcover: .hcSpineTitleOffsetYInches)
+        spineAuthorOffsetX = container.perBinding(
+            canonical: .spineAuthorOffsetXInches, paperback: .pbSpineAuthorOffsetXInches,
+            hardcover: .hcSpineAuthorOffsetXInches)
+        spineAuthorOffsetY = container.perBinding(
+            canonical: .spineAuthorOffsetYInches, paperback: .pbSpineAuthorOffsetYInches,
+            hardcover: .hcSpineAuthorOffsetYInches)
 
         blurb = container.stringOrEmpty(.blurb)
-        hcBlurb = container.stringOrDefault(.hcBlurb, defaultValue: blurb)
-        blurbOffsetXInches = container.bindingDouble(
-            canonical: .blurbOffsetXInches,
-            paperback: .pbBackBlurbOffsetXInches,
-            hardcover: .hcBackBlurbOffsetXInches,
-            bindingType: bindingType
-        )
-        blurbOffsetYInches = container.bindingDouble(
-            canonical: .blurbOffsetYInches,
-            paperback: .pbBackBlurbOffsetYInches,
-            hardcover: .hcBackBlurbOffsetYInches,
-            bindingType: bindingType
-        )
-        blurbWidthInches = container.bindingDouble(
-            canonical: .blurbWidthInches,
-            paperback: .pbBackBlurbWidthInches,
-            hardcover: .hcBackBlurbWidthInches,
-            bindingType: bindingType
-        )
+        hcBlurbOverride = container.optionalString(.hcBlurb)
+        blurbOffsetX = container.perBinding(
+            canonical: .blurbOffsetXInches, paperback: .pbBackBlurbOffsetXInches,
+            hardcover: .hcBackBlurbOffsetXInches)
+        blurbOffsetY = container.perBinding(
+            canonical: .blurbOffsetYInches, paperback: .pbBackBlurbOffsetYInches,
+            hardcover: .hcBackBlurbOffsetYInches)
+        blurbWidth = container.perBinding(
+            canonical: .blurbWidthInches, paperback: .pbBackBlurbWidthInches,
+            hardcover: .hcBackBlurbWidthInches)
         quote = container.stringOrEmpty(.quote)
         quoteAttribution = container.stringOrEmpty(.quoteAttribution)
-        quoteOffsetXInches = container.bindingDouble(
-            canonical: .quoteOffsetXInches,
-            paperback: .pbBackQuoteOffsetXInches,
-            hardcover: .hcBackQuoteOffsetXInches,
-            bindingType: bindingType
-        )
-        quoteOffsetYInches = container.bindingDouble(
-            canonical: .quoteOffsetYInches,
-            paperback: .pbBackQuoteOffsetYInches,
-            hardcover: .hcBackQuoteOffsetYInches,
-            bindingType: bindingType
-        )
+        quoteOffsetX = container.perBinding(
+            canonical: .quoteOffsetXInches, paperback: .pbBackQuoteOffsetXInches,
+            hardcover: .hcBackQuoteOffsetXInches)
+        quoteOffsetY = container.perBinding(
+            canonical: .quoteOffsetYInches, paperback: .pbBackQuoteOffsetYInches,
+            hardcover: .hcBackQuoteOffsetYInches)
         quoteAttributionOffsetXInches = container.doubleOrZero(.quoteAttributionOffsetXInches)
         quoteAttributionOffsetYInches = container.doubleOrZero(.quoteAttributionOffsetYInches)
         authorBio = container.stringOrEmpty(.authorBio)
-        hcAuthorBio = container.stringOrDefault(.hcAuthorBio, defaultValue: authorBio)
+        hcAuthorBioOverride = container.optionalString(.hcAuthorBio)
         blurbFontSizePoints = container.doubleOrZero(.blurbFontSizePoints)
         hcBlurbFontSizePoints = container.doubleOrZero(.hcBlurbFontSizePoints)
         quoteFontSizePoints = container.doubleOrZero(.quoteFontSizePoints)
         hcQuoteFontSizePoints = container.doubleOrZero(.hcQuoteFontSizePoints)
         authorBioFontSizePoints = container.doubleOrZero(.authorBioFontSizePoints)
         hcAuthorBioFontSizePoints = container.doubleOrZero(.hcAuthorBioFontSizePoints)
-        authorBioOffsetXInches = container.bindingDouble(
-            canonical: .authorBioOffsetXInches,
-            paperback: .pbBackAuthorBioOffsetXInches,
-            hardcover: .hcBackAuthorBioOffsetXInches,
-            bindingType: bindingType
-        )
-        authorBioOffsetYInches = container.bindingDouble(
-            canonical: .authorBioOffsetYInches,
-            paperback: .pbBackAuthorBioOffsetYInches,
-            hardcover: .hcBackAuthorBioOffsetYInches,
-            bindingType: bindingType,
-            fallback: .backAuthorBioOffsetYInches
-        )
-        authorBioWidthInches = container.bindingDouble(
-            canonical: .authorBioWidthInches,
-            paperback: .pbBackAuthorBioWidthInches,
-            hardcover: .hcBackAuthorBioWidthInches,
-            bindingType: bindingType
-        )
+        authorBioOffsetX = container.perBinding(
+            canonical: .authorBioOffsetXInches, paperback: .pbBackAuthorBioOffsetXInches,
+            hardcover: .hcBackAuthorBioOffsetXInches)
+        authorBioOffsetY = container.perBinding(
+            canonical: .authorBioOffsetYInches, paperback: .pbBackAuthorBioOffsetYInches,
+            hardcover: .hcBackAuthorBioOffsetYInches, fallback: .backAuthorBioOffsetYInches)
+        authorBioWidth = container.perBinding(
+            canonical: .authorBioWidthInches, paperback: .pbBackAuthorBioWidthInches,
+            hardcover: .hcBackAuthorBioWidthInches)
         authorBioParagraphGapPoints = container.doubleOrDefault(
             .authorBioParagraphGapPoints,
             defaultValue: container.doubleOrDefault(
@@ -788,20 +954,12 @@ struct CoverData: Codable, Equatable {
             .authorPhotoScaleInches,
             defaultValue: CoverLayoutDefaults.backAuthorPhotoSizeInches
         )
-        authorPhotoOffsetXInches = container.bindingDouble(
-            canonical: .authorPhotoOffsetXInches,
-            paperback: .pbBackAuthorImageOffsetXInches,
-            hardcover: .hcBackAuthorImageOffsetXInches,
-            bindingType: bindingType,
-            fallback: .backAuthorImageOffsetXInches
-        )
-        authorPhotoOffsetYInches = container.bindingDouble(
-            canonical: .authorPhotoOffsetYInches,
-            paperback: .pbBackAuthorImageOffsetYInches,
-            hardcover: .hcBackAuthorImageOffsetYInches,
-            bindingType: bindingType,
-            fallback: .backAuthorImageOffsetYInches
-        )
+        authorPhotoOffsetX = container.perBinding(
+            canonical: .authorPhotoOffsetXInches, paperback: .pbBackAuthorImageOffsetXInches,
+            hardcover: .hcBackAuthorImageOffsetXInches, fallback: .backAuthorImageOffsetXInches)
+        authorPhotoOffsetY = container.perBinding(
+            canonical: .authorPhotoOffsetYInches, paperback: .pbBackAuthorImageOffsetYInches,
+            hardcover: .hcBackAuthorImageOffsetYInches, fallback: .backAuthorImageOffsetYInches)
         authorPhotoShape =
             try container.decodeIfPresent(AuthorPhotoShape.self, forKey: .authorPhotoShape)
             ?? (container.boolOrDefault(.authorPhotoCircular, defaultValue: true)
@@ -835,6 +993,31 @@ struct CoverData: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
 
+        // Canonical and paperback keys carry the paperback value; the hardcover key
+        // is written only when the hardcover has an override of its own. Writing it
+        // always would freeze the "inherits the paperback" state on the first save.
+        func encodePerBinding(
+            _ value: PerBinding, canonical: CodingKeys, paperback: CodingKeys,
+            hardcover: CodingKeys
+        ) throws {
+            try container.encode(value.paperback, forKey: canonical)
+            try container.encode(value.paperback, forKey: paperback)
+            if let hardcoverValue = value.hardcover {
+                try container.encode(hardcoverValue, forKey: hardcover)
+            }
+        }
+
+        // A hardcover value equal to the paperback's is inheritance, not an override.
+        // Writing it would freeze the sharing on the first save.
+        func encodeIfChanged(
+            _ value: Double, _ inherited: Double, _ key: CodingKeys
+        ) throws {
+            if value != inherited { try container.encode(value, forKey: key) }
+        }
+        func encodeIfChanged(_ value: Bool, _ inherited: Bool, _ key: CodingKeys) throws {
+            if value != inherited { try container.encode(value, forKey: key) }
+        }
+
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(bindingType, forKey: .bindingType)
         try container.encode(interiorType, forKey: .interiorType)
@@ -860,8 +1043,10 @@ struct CoverData: Codable, Equatable {
         try container.encode(frontCoverImageOffsetYInches, forKey: .frontCoverImageOffsetYInches)
         try container.encode(frontCoverImageOffsetXInches, forKey: .pbFrontImageOffsetXInches)
         try container.encode(frontCoverImageOffsetYInches, forKey: .pbFrontImageOffsetYInches)
-        try container.encode(hcFrontImageOffsetXInches, forKey: .hcFrontImageOffsetXInches)
-        try container.encode(hcFrontImageOffsetYInches, forKey: .hcFrontImageOffsetYInches)
+        try encodeIfChanged(
+            hcFrontImageOffsetXInches, frontCoverImageOffsetXInches, .hcFrontImageOffsetXInches)
+        try encodeIfChanged(
+            hcFrontImageOffsetYInches, frontCoverImageOffsetYInches, .hcFrontImageOffsetYInches)
         try container.encode(frontText, forKey: .frontText)
         try container.encode(title, forKey: .title)
         try container.encode(subtitle, forKey: .subtitle)
@@ -875,11 +1060,13 @@ struct CoverData: Codable, Equatable {
         try container.encode(frontTitleOffsetYInches, forKey: .pbFrontTitleOffsetYInches)
         try container.encode(frontTitleCenterX, forKey: .pbFrontTitleCenterX)
         try container.encode(frontTitleCenterY, forKey: .pbFrontTitleCenterY)
-        try container.encode(hcFrontTitleOffsetXInches, forKey: .hcFrontTitleOffsetXInches)
-        try container.encode(hcFrontTitleOffsetYInches, forKey: .hcFrontTitleOffsetYInches)
-        try container.encode(hcFrontTitleCenterX, forKey: .hcFrontTitleCenterX)
-        try container.encode(hcFrontTitleCenterY, forKey: .hcFrontTitleCenterY)
-        try container.encode(hcFrontTitleScale, forKey: .hcFrontTitleScale)
+        try encodeIfChanged(
+            hcFrontTitleOffsetXInches, frontTitleOffsetXInches, .hcFrontTitleOffsetXInches)
+        try encodeIfChanged(
+            hcFrontTitleOffsetYInches, frontTitleOffsetYInches, .hcFrontTitleOffsetYInches)
+        try encodeIfChanged(hcFrontTitleCenterX, frontTitleCenterX, .hcFrontTitleCenterX)
+        try encodeIfChanged(hcFrontTitleCenterY, frontTitleCenterY, .hcFrontTitleCenterY)
+        try encodeIfChanged(hcFrontTitleScale, frontTitleScale, .hcFrontTitleScale)
         try container.encode(frontSubtitleOffsetXInches, forKey: .frontSubtitleOffsetXInches)
         try container.encode(frontSubtitleOffsetYInches, forKey: .frontSubtitleOffsetYInches)
         try container.encode(frontSubtitleCenterX, forKey: .frontSubtitleCenterX)
@@ -890,11 +1077,13 @@ struct CoverData: Codable, Equatable {
         try container.encode(frontSubtitleCenterX, forKey: .pbFrontSubtitleCenterX)
         try container.encode(frontSubtitleCenterY, forKey: .pbFrontSubtitleCenterY)
         try container.encode(frontSubtitleScale, forKey: .pbFrontSubtitleScale)
-        try container.encode(hcFrontSubtitleOffsetXInches, forKey: .hcFrontSubtitleOffsetXInches)
-        try container.encode(hcFrontSubtitleOffsetYInches, forKey: .hcFrontSubtitleOffsetYInches)
-        try container.encode(hcFrontSubtitleCenterX, forKey: .hcFrontSubtitleCenterX)
-        try container.encode(hcFrontSubtitleCenterY, forKey: .hcFrontSubtitleCenterY)
-        try container.encode(hcFrontSubtitleScale, forKey: .hcFrontSubtitleScale)
+        try encodeIfChanged(
+            hcFrontSubtitleOffsetXInches, frontSubtitleOffsetXInches, .hcFrontSubtitleOffsetXInches)
+        try encodeIfChanged(
+            hcFrontSubtitleOffsetYInches, frontSubtitleOffsetYInches, .hcFrontSubtitleOffsetYInches)
+        try encodeIfChanged(hcFrontSubtitleCenterX, frontSubtitleCenterX, .hcFrontSubtitleCenterX)
+        try encodeIfChanged(hcFrontSubtitleCenterY, frontSubtitleCenterY, .hcFrontSubtitleCenterY)
+        try encodeIfChanged(hcFrontSubtitleScale, frontSubtitleScale, .hcFrontSubtitleScale)
         try container.encode(frontAuthorOffsetXInches, forKey: .frontAuthorOffsetXInches)
         try container.encode(frontAuthorOffsetYInches, forKey: .frontAuthorOffsetYInches)
         try container.encode(frontAuthorCenterX, forKey: .frontAuthorCenterX)
@@ -904,82 +1093,86 @@ struct CoverData: Codable, Equatable {
         try container.encode(frontAuthorOffsetYInches, forKey: .pbFrontAuthorOffsetYInches)
         try container.encode(frontAuthorCenterX, forKey: .pbFrontAuthorCenterX)
         try container.encode(frontAuthorCenterY, forKey: .pbFrontAuthorCenterY)
-        try container.encode(hcFrontAuthorOffsetXInches, forKey: .hcFrontAuthorOffsetXInches)
-        try container.encode(hcFrontAuthorOffsetYInches, forKey: .hcFrontAuthorOffsetYInches)
-        try container.encode(hcFrontAuthorCenterX, forKey: .hcFrontAuthorCenterX)
-        try container.encode(hcFrontAuthorCenterY, forKey: .hcFrontAuthorCenterY)
-        try container.encode(hcFrontAuthorScale, forKey: .hcFrontAuthorScale)
+        try encodeIfChanged(
+            hcFrontAuthorOffsetXInches, frontAuthorOffsetXInches, .hcFrontAuthorOffsetXInches)
+        try encodeIfChanged(
+            hcFrontAuthorOffsetYInches, frontAuthorOffsetYInches, .hcFrontAuthorOffsetYInches)
+        try encodeIfChanged(hcFrontAuthorCenterX, frontAuthorCenterX, .hcFrontAuthorCenterX)
+        try encodeIfChanged(hcFrontAuthorCenterY, frontAuthorCenterY, .hcFrontAuthorCenterY)
+        try encodeIfChanged(hcFrontAuthorScale, frontAuthorScale, .hcFrontAuthorScale)
         try container.encode(spineText, forKey: .spineText)
         try container.encode(spineColor, forKey: .spineColor)
         try container.encode(spineTextOffsetInches, forKey: .spineTextOffsetInches)
         try container.encode(spineColorExtensionInches, forKey: .spineColorExtensionInches)
         try container.encode(spineColorExtensionPercent, forKey: .spineColorExtensionPercent)
-        try container.encode(spineTitleOffsetXInches, forKey: .spineTitleOffsetXInches)
-        try container.encode(spineTitleOffsetYInches, forKey: .spineTitleOffsetYInches)
-        try container.encode(spineAuthorOffsetXInches, forKey: .spineAuthorOffsetXInches)
-        try container.encode(spineAuthorOffsetYInches, forKey: .spineAuthorOffsetYInches)
+        try encodePerBinding(
+            spineTitleOffsetX, canonical: .spineTitleOffsetXInches,
+            paperback: .pbSpineTitleOffsetXInches, hardcover: .hcSpineTitleOffsetXInches)
+        try encodePerBinding(
+            spineTitleOffsetY, canonical: .spineTitleOffsetYInches,
+            paperback: .pbSpineTitleOffsetYInches, hardcover: .hcSpineTitleOffsetYInches)
+        try encodePerBinding(
+            spineAuthorOffsetX, canonical: .spineAuthorOffsetXInches,
+            paperback: .pbSpineAuthorOffsetXInches, hardcover: .hcSpineAuthorOffsetXInches)
+        try encodePerBinding(
+            spineAuthorOffsetY, canonical: .spineAuthorOffsetYInches,
+            paperback: .pbSpineAuthorOffsetYInches, hardcover: .hcSpineAuthorOffsetYInches)
         try container.encode(blurb, forKey: .blurb)
-        try container.encode(hcBlurb, forKey: .hcBlurb)
-        try container.encode(blurbOffsetXInches, forKey: .blurbOffsetXInches)
-        try container.encode(blurbOffsetYInches, forKey: .blurbOffsetYInches)
-        try container.encode(blurbWidthInches, forKey: .blurbWidthInches)
-        if bindingType == .hc {
-            try container.encode(blurbOffsetXInches, forKey: .hcBackBlurbOffsetXInches)
-            try container.encode(blurbOffsetYInches, forKey: .hcBackBlurbOffsetYInches)
-            try container.encode(blurbWidthInches, forKey: .hcBackBlurbWidthInches)
-        } else {
-            try container.encode(blurbOffsetXInches, forKey: .pbBackBlurbOffsetXInches)
-            try container.encode(blurbOffsetYInches, forKey: .pbBackBlurbOffsetYInches)
-            try container.encode(blurbWidthInches, forKey: .pbBackBlurbWidthInches)
+        if let hcBlurbOverride {
+            try container.encode(hcBlurbOverride, forKey: .hcBlurb)
         }
+        try encodePerBinding(
+            blurbOffsetX, canonical: .blurbOffsetXInches,
+            paperback: .pbBackBlurbOffsetXInches, hardcover: .hcBackBlurbOffsetXInches)
+        try encodePerBinding(
+            blurbOffsetY, canonical: .blurbOffsetYInches,
+            paperback: .pbBackBlurbOffsetYInches, hardcover: .hcBackBlurbOffsetYInches)
+        try encodePerBinding(
+            blurbWidth, canonical: .blurbWidthInches,
+            paperback: .pbBackBlurbWidthInches, hardcover: .hcBackBlurbWidthInches)
         try container.encode(quote, forKey: .quote)
         try container.encode(quoteAttribution, forKey: .quoteAttribution)
-        try container.encode(quoteOffsetXInches, forKey: .quoteOffsetXInches)
-        try container.encode(quoteOffsetYInches, forKey: .quoteOffsetYInches)
-        if bindingType == .hc {
-            try container.encode(quoteOffsetXInches, forKey: .hcBackQuoteOffsetXInches)
-            try container.encode(quoteOffsetYInches, forKey: .hcBackQuoteOffsetYInches)
-        } else {
-            try container.encode(quoteOffsetXInches, forKey: .pbBackQuoteOffsetXInches)
-            try container.encode(quoteOffsetYInches, forKey: .pbBackQuoteOffsetYInches)
-        }
+        try encodePerBinding(
+            quoteOffsetX, canonical: .quoteOffsetXInches,
+            paperback: .pbBackQuoteOffsetXInches, hardcover: .hcBackQuoteOffsetXInches)
+        try encodePerBinding(
+            quoteOffsetY, canonical: .quoteOffsetYInches,
+            paperback: .pbBackQuoteOffsetYInches, hardcover: .hcBackQuoteOffsetYInches)
         try container.encode(quoteAttributionOffsetXInches, forKey: .quoteAttributionOffsetXInches)
         try container.encode(quoteAttributionOffsetYInches, forKey: .quoteAttributionOffsetYInches)
         try container.encode(authorBio, forKey: .authorBio)
-        try container.encode(hcAuthorBio, forKey: .hcAuthorBio)
+        if let hcAuthorBioOverride {
+            try container.encode(hcAuthorBioOverride, forKey: .hcAuthorBio)
+        }
         try container.encode(blurbFontSizePoints, forKey: .blurbFontSizePoints)
         try container.encode(hcBlurbFontSizePoints, forKey: .hcBlurbFontSizePoints)
         try container.encode(quoteFontSizePoints, forKey: .quoteFontSizePoints)
         try container.encode(hcQuoteFontSizePoints, forKey: .hcQuoteFontSizePoints)
         try container.encode(authorBioFontSizePoints, forKey: .authorBioFontSizePoints)
         try container.encode(hcAuthorBioFontSizePoints, forKey: .hcAuthorBioFontSizePoints)
-        try container.encode(authorBioOffsetXInches, forKey: .authorBioOffsetXInches)
-        try container.encode(authorBioOffsetYInches, forKey: .authorBioOffsetYInches)
-        try container.encode(authorBioWidthInches, forKey: .authorBioWidthInches)
-        if bindingType == .hc {
-            try container.encode(authorBioOffsetXInches, forKey: .hcBackAuthorBioOffsetXInches)
-            try container.encode(authorBioOffsetYInches, forKey: .hcBackAuthorBioOffsetYInches)
-            try container.encode(authorBioWidthInches, forKey: .hcBackAuthorBioWidthInches)
-        } else {
-            try container.encode(authorBioOffsetXInches, forKey: .pbBackAuthorBioOffsetXInches)
-            try container.encode(authorBioOffsetYInches, forKey: .pbBackAuthorBioOffsetYInches)
-            try container.encode(authorBioWidthInches, forKey: .pbBackAuthorBioWidthInches)
-        }
+        try encodePerBinding(
+            authorBioOffsetX, canonical: .authorBioOffsetXInches,
+            paperback: .pbBackAuthorBioOffsetXInches, hardcover: .hcBackAuthorBioOffsetXInches)
+        try encodePerBinding(
+            authorBioOffsetY, canonical: .authorBioOffsetYInches,
+            paperback: .pbBackAuthorBioOffsetYInches, hardcover: .hcBackAuthorBioOffsetYInches)
+        try encodePerBinding(
+            authorBioWidth, canonical: .authorBioWidthInches,
+            paperback: .pbBackAuthorBioWidthInches, hardcover: .hcBackAuthorBioWidthInches)
         try container.encode(authorBioParagraphGapPoints, forKey: .authorBioParagraphGapPoints)
         try container.encode(authorPhoto, forKey: .authorPhoto)
         try container.encode(authorPhotoScaleInches, forKey: .authorPhotoScaleInches)
-        try container.encode(authorPhotoOffsetXInches, forKey: .authorPhotoOffsetXInches)
-        try container.encode(authorPhotoOffsetYInches, forKey: .authorPhotoOffsetYInches)
+        try encodePerBinding(
+            authorPhotoOffsetX, canonical: .authorPhotoOffsetXInches,
+            paperback: .pbBackAuthorImageOffsetXInches,
+            hardcover: .hcBackAuthorImageOffsetXInches)
+        try encodePerBinding(
+            authorPhotoOffsetY, canonical: .authorPhotoOffsetYInches,
+            paperback: .pbBackAuthorImageOffsetYInches,
+            hardcover: .hcBackAuthorImageOffsetYInches)
         try container.encode(authorPhotoShape, forKey: .authorPhotoShape)
         try container.encode(authorPhotoCropOffsetX, forKey: .authorPhotoCropOffsetX)
         try container.encode(authorPhotoCropOffsetY, forKey: .authorPhotoCropOffsetY)
-        if bindingType == .hc {
-            try container.encode(authorPhotoOffsetXInches, forKey: .hcBackAuthorImageOffsetXInches)
-            try container.encode(authorPhotoOffsetYInches, forKey: .hcBackAuthorImageOffsetYInches)
-        } else {
-            try container.encode(authorPhotoOffsetXInches, forKey: .pbBackAuthorImageOffsetXInches)
-            try container.encode(authorPhotoOffsetYInches, forKey: .pbBackAuthorImageOffsetYInches)
-        }
         try container.encode(colorTitle, forKey: .colorTitle)
         try container.encode(colorBody, forKey: .colorBody)
         try container.encode(fontTitle, forKey: .fontTitle)
@@ -1041,13 +1234,18 @@ extension KeyedDecodingContainer where Key == CoverData.CodingKeys {
         return s.isEmpty ? defaultValue : s
     }
 
+    /// A present, non-blank string; nil when the key is missing or blank.
+    func optionalString(_ key: Key) -> String? {
+        let s = stringOrEmpty(key).trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+
     func boolOrFalse(_ key: Key) -> Bool {
-        (try? decodeIfPresent(Bool.self, forKey: key)) ?? false
+        boolOrDefault(key, defaultValue: false)
     }
 
     func boolOrTrue(_ key: Key) -> Bool {
-        if let b = try? decodeIfPresent(Bool.self, forKey: key) { return b }
-        return true
+        boolOrDefault(key, defaultValue: true)
     }
 
     func boolOrDefault(_ key: Key, defaultValue: Bool) -> Bool {
@@ -1081,6 +1279,29 @@ extension KeyedDecodingContainer where Key == CoverData.CodingKeys {
             return TrimPreset(fromLegacyString: raw)
         }
         return nil
+    }
+
+    /// Decode one geometry value for both bindings at once.
+    ///
+    /// The paperback falls back through the prefixed key, the canonical key, then
+    /// `fallback`. The hardcover keeps nil when it has no key of its own, so it
+    /// inherits the paperback until someone sets it.
+    func perBinding(
+        canonical: Key,
+        paperback: Key,
+        hardcover: Key,
+        fallback: Key? = nil
+    ) -> PerBinding {
+        PerBinding(
+            paperback: bindingDouble(
+                canonical: canonical,
+                paperback: paperback,
+                hardcover: hardcover,
+                bindingType: .pb,
+                fallback: fallback
+            ),
+            hardcover: optionalDouble(hardcover)
+        )
     }
 
     func bindingDouble(

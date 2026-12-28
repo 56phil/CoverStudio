@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import XCTest
+
 @testable import CoverStudio
 
 /// Tests for the headless command-line interface.
@@ -15,7 +16,8 @@ final class CLITests: XCTestCase {
     override func setUpWithError() throws {
         temporaryDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CLITests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: temporaryDirectory!, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: temporaryDirectory!, withIntermediateDirectories: true)
         try super.setUpWithError()
     }
 
@@ -65,27 +67,36 @@ final class CLITests: XCTestCase {
         let pipe = Pipe()
         process.standardOutput = pipe
         try process.run()
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let output = String(
+            decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self
+        )
+        .trimmingCharacters(in: .whitespacesAndNewlines)
         process.waitUntilExit()
 
-        XCTAssertEqual(process.terminationStatus, 0,
-                       "version.sh must find the declaration in CLI.swift")
-        XCTAssertEqual(output, coverStudioVersion,
-                       "the version stamped into the bundle must be the one --version prints")
-        XCTAssertEqual(output.split(separator: ".").count, 3,
-                       "CFBundleShortVersionString wants three dot-separated numbers")
+        XCTAssertEqual(
+            process.terminationStatus, 0,
+            "version.sh must find the declaration in CLI.swift")
+        XCTAssertEqual(
+            output, coverStudioVersion,
+            "the version stamped into the bundle must be the one --version prints")
+        XCTAssertEqual(
+            output.split(separator: ".").count, 3,
+            "CFBundleShortVersionString wants three dot-separated numbers")
 
         // The build scripts must delegate rather than carry their own copy, which is
         // what let the numbers diverge in the first place.
         for script in ["build-app.sh", "scripts/package-release.sh"] {
             let text = try String(contentsOf: root.appendingPathComponent(script), encoding: .utf8)
-            XCTAssertTrue(text.contains("version.sh"),
-                          "\(script) should get the version from scripts/version.sh, not a literal of its own")
-            XCTAssertFalse(text.contains("VERSION:-0."),
-                           "\(script) still has a hardcoded version default")
-            XCTAssertFalse(text.contains("VERSION:-\"0."),
-                           "\(script) still has a hardcoded version default")
+            XCTAssertTrue(
+                text.contains("version.sh"),
+                "\(script) should get the version from scripts/version.sh, not a literal of its own"
+            )
+            XCTAssertFalse(
+                text.contains("VERSION:-0."),
+                "\(script) still has a hardcoded version default")
+            XCTAssertFalse(
+                text.contains("VERSION:-\"0."),
+                "\(script) still has a hardcoded version default")
         }
     }
 
@@ -131,6 +142,18 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(parsed?.value("out-pdf"), "/tmp/second.pdf")
     }
 
+    func testDanglingValueOptionIsReportedWithoutConsumingTheNextOption() {
+        // `--out-png --json` used to write a file literally named `--json`.
+        let parsed = Parsed(["--out-png", "--json"], allowed: ["out-png", "json"])
+        XCTAssertNotNil(parsed?.problem)
+        XCTAssertEqual(parsed?.flag("json"), true)
+    }
+
+    func testAnUndeclaredOptionIsReported() {
+        let parsed = Parsed(["--stiry"], allowed: ["strict"])
+        XCTAssertEqual(parsed?.problem, "Unknown option --stiry.")
+    }
+
     // MARK: - Option validation
 
     func testInvalidNumericOptionsAreRejected() throws {
@@ -144,7 +167,10 @@ final class CLITests: XCTestCase {
             ["--front-format", "tiff"], ["--bind", "zz"],
         ] {
             XCTAssertEqual(
-                CLI.main(arguments: ["render", project.path] + arguments + ["--out-png", "/tmp/none.png"]),
+                CLI.main(
+                    arguments: ["render", project.path] + arguments + [
+                        "--out-png", "/tmp/none.png",
+                    ]),
                 CLIExit.usage,
                 "render \(arguments.joined(separator: " ")) must be rejected")
         }
@@ -167,6 +193,71 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(CLI.main(arguments: ["inspect", empty.path]), CLIExit.failure)
     }
 
+    func testTheCoverFolderItselfIsAccepted() throws {
+        // `book/cover` holds cover.md; refusing it sent the user hunting for the
+        // book root for no reason.
+        let project = try makeProject()
+        let coverFolder = project.appendingPathComponent("cover", isDirectory: true)
+        XCTAssertEqual(CLI.main(arguments: ["validate", coverFolder.path]), CLIExit.ok)
+    }
+
+    func testAnUnknownOptionIsAUsageError() throws {
+        // A misspelled option used to be parsed as a value and ignored, so the run
+        // succeeded while doing something other than what was asked.
+        let project = try makeProject()
+        XCTAssertEqual(
+            CLI.main(arguments: ["validate", project.path, "--stiry"]), CLIExit.usage)
+    }
+
+    func testDanglingValueOptionDoesNotSwallowTheNextFlag() throws {
+        let project = try makeProject()
+        let result = capturingStdout {
+            CLI.main(arguments: ["render", project.path, "--out-png", "--json"])
+        }
+
+        XCTAssertEqual(result.code, CLIExit.usage)
+        XCTAssertTrue(result.output.isEmpty, "A usage error must not emit JSON")
+    }
+
+    func testRenderFailureWithJSONStaysJSON() throws {
+        // A script that asked for --json must get JSON back even when the cover is
+        // rejected, or its parser dies exactly when it matters.
+        let project = try makeProject(frontCoverImage: "cover/assets/missing.png")
+        let output = temporaryDirectory!.appendingPathComponent("never.png")
+
+        let result = capturingStdout {
+            CLI.main(arguments: ["render", project.path, "--out-png", output.path, "--json"])
+        }
+
+        XCTAssertEqual(result.code, CLIExit.invalidCover)
+        let payload = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any],
+            "Expected a JSON document on stdout, got: \(result.output)")
+        XCTAssertEqual(payload["ok"] as? Bool, false)
+        XCTAssertFalse((payload["issues"] as? [Any] ?? []).isEmpty)
+    }
+
+    func testStrictValidateJSONMatchesItsExitCode() throws {
+        // A warning-only cover fails --strict; the payload must say so too, or a
+        // script gating on `ok` and one gating on the exit code disagree.
+        let project = try makeProject(blurb: "")
+        let result = capturingStdout {
+            CLI.main(arguments: ["validate", project.path, "--strict", "--json"])
+        }
+
+        XCTAssertEqual(result.code, CLIExit.invalidCover)
+        let payload = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
+        XCTAssertEqual(payload["ok"] as? Bool, false)
+    }
+
+    func testHelpAfterASubcommandPrintsUsage() {
+        let result = capturingStdout { CLI.main(arguments: ["render", "--help"]) }
+
+        XCTAssertEqual(result.code, CLIExit.ok)
+        XCTAssertTrue(result.output.contains("Exit codes"))
+    }
+
     // MARK: - Render
 
     func testRenderWritesAPDFAtTheComputedPhysicalSize() throws {
@@ -178,8 +269,9 @@ final class CLITests: XCTestCase {
             CLIExit.ok)
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
 
-        let geometry = try computeGeometry(from: ProjectManager.load(
-            from: try ProjectManager.resolveCoverFile(in: project)))
+        let geometry = try computeGeometry(
+            from: ProjectManager.load(
+                from: try ProjectManager.resolveCoverFile(in: project)))
         let pageSize = try pdfPageSize(at: output)
         XCTAssertEqual(pageSize.width, geometry.totalWidthInches * 72, accuracy: 0.5)
         XCTAssertEqual(pageSize.height, geometry.totalHeightInches * 72, accuracy: 0.5)
@@ -198,13 +290,15 @@ final class CLITests: XCTestCase {
 
         let fullSize = try pixelSize(at: full)
         let frontSize = try pixelSize(at: front)
-        XCTAssertLessThan(frontSize.width, fullSize.width,
-                          "The front crop must be narrower than the wraparound cover")
+        XCTAssertLessThan(
+            frontSize.width, fullSize.width,
+            "The front crop must be narrower than the wraparound cover")
 
         // The crop is the trim-sized panel, not the bleed-inclusive wrap, so its
         // height is the trim height rather than the full cover height.
-        let geometry = try computeGeometry(from: ProjectManager.load(
-            from: try ProjectManager.resolveCoverFile(in: project)))
+        let geometry = try computeGeometry(
+            from: ProjectManager.load(
+                from: try ProjectManager.resolveCoverFile(in: project)))
         XCTAssertEqual(frontSize.height, Int((geometry.frontHeightInches * 300).rounded()))
     }
 
@@ -262,6 +356,42 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(properties[kCGImagePropertyDPIWidth] as? Int, 150)
     }
 
+    func testReadOnlyCommandsDoNotRewriteAnOlderSchemaFile() throws {
+        // Loading used to migrate a v1 file in place, so validate, inspect, and
+        // render each rewrote cover.md -- re-sorting its keys and materializing
+        // every default -- although the tool promises it never saves the project.
+        let project = try makeProject(schemaVersion: 1)
+        let coverFile = try ProjectManager.resolveCoverFile(in: project)
+        let before = try Data(contentsOf: coverFile)
+        let output = temporaryDirectory!.appendingPathComponent("older.png")
+
+        XCTAssertEqual(CLI.main(arguments: ["validate", project.path]), CLIExit.ok)
+        XCTAssertEqual(CLI.main(arguments: ["inspect", project.path]), CLIExit.ok)
+        XCTAssertEqual(
+            CLI.main(arguments: ["render", project.path, "--out-png", output.path]),
+            CLIExit.ok)
+
+        XCTAssertEqual(
+            try Data(contentsOf: coverFile), before,
+            "A read-only command must not rewrite an older-schema cover.md")
+    }
+
+    func testBindingARunToHardcoverFillsTheTemplate() throws {
+        // A paperback project has no hardcover template. Binding the run to hc used
+        // to fail with "hardcover missing template", although the editor shows KDP's
+        // estimates for those fields.
+        let project = try makeProject()
+        let output = temporaryDirectory!.appendingPathComponent("hc.png")
+
+        XCTAssertEqual(CLI.main(arguments: ["inspect", project.path, "--bind", "hc"]), CLIExit.ok)
+        XCTAssertEqual(
+            CLI.main(arguments: [
+                "render", project.path, "--bind", "hc", "--out-png", output.path,
+            ]),
+            CLIExit.ok)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    }
+
     func testRenderDoesNotModifyTheProjectFile() throws {
         // The CLI must be safe to run in CI and from a hook: it may not rewrite
         // the author's cover.md as a side effect of rendering.
@@ -271,7 +401,8 @@ final class CLITests: XCTestCase {
 
         XCTAssertEqual(
             CLI.main(arguments: [
-                "render", project.path, "--out-png", temporaryDirectory!.appendingPathComponent("a.png").path,
+                "render", project.path, "--out-png",
+                temporaryDirectory!.appendingPathComponent("a.png").path,
             ]),
             CLIExit.ok)
 
@@ -318,12 +449,15 @@ final class CLITests: XCTestCase {
         // 0 means "unset". The defaults must be the sizes the renderer used
         // before the size was configurable, so an older cover.md is unaffected.
         let data = CoverData()
-        XCTAssertEqual(data.resolvedBlurbFontSizePoints(),
-                       CoverLayoutDefaults.backBlurbFontSizePoints)
-        XCTAssertEqual(data.resolvedQuoteFontSizePoints(),
-                       CoverLayoutDefaults.backQuoteFontSizePoints)
-        XCTAssertEqual(data.resolvedAuthorBioFontSizePoints(),
-                       CoverLayoutDefaults.backAuthorBioFontSizePoints)
+        XCTAssertEqual(
+            data.resolvedBlurbFontSizePoints(),
+            CoverLayoutDefaults.backBlurbFontSizePoints)
+        XCTAssertEqual(
+            data.resolvedQuoteFontSizePoints(),
+            CoverLayoutDefaults.backQuoteFontSizePoints)
+        XCTAssertEqual(
+            data.resolvedAuthorBioFontSizePoints(),
+            CoverLayoutDefaults.backAuthorBioFontSizePoints)
     }
 
     func testDefaultsRemainTheHistoricalRenderedSizes() {
@@ -351,8 +485,9 @@ final class CLITests: XCTestCase {
         // An unset hardcover size falls back to the default rather than to the
         // paperback's value: the two bindings are independent.
         data.hcBlurbFontSizePoints = 0
-        XCTAssertEqual(data.resolvedBlurbFontSizePoints(),
-                       CoverLayoutDefaults.backBlurbFontSizePoints)
+        XCTAssertEqual(
+            data.resolvedBlurbFontSizePoints(),
+            CoverLayoutDefaults.backBlurbFontSizePoints)
     }
 
     func testFontSizesSurviveARoundTripThroughMarkdown() throws {
@@ -405,7 +540,8 @@ final class CLITests: XCTestCase {
 
         let geometry = try computeGeometry(from: try ProjectManager.load(from: coverFile))
         let renderer = CoverRenderer(
-            data: try ProjectManager.load(from: coverFile), geometry: geometry, sourceURL: coverFile)
+            data: try ProjectManager.load(from: coverFile), geometry: geometry, sourceURL: coverFile
+        )
         _ = renderer.renderFullCover(includeGuides: false)
 
         XCTAssertTrue(renderer.diagnostics.hasClipping, "An oversized blurb must be reported")
@@ -453,9 +589,11 @@ final class CLITests: XCTestCase {
     private func makeProject(
         frontCoverImage: String = "cover/assets/base.png",
         blurb: String = "A short blurb for the fixture.",
-        trim: String = "fiveX8"
+        trim: String = "fiveX8",
+        schemaVersion: Int = 2
     ) throws -> URL {
-        let root = temporaryDirectory!.appendingPathComponent("book-\(UUID().uuidString)", isDirectory: true)
+        let root = temporaryDirectory!.appendingPathComponent(
+            "book-\(UUID().uuidString)", isDirectory: true)
         let coverDirectory = root.appendingPathComponent("cover", isDirectory: true)
         let assets = coverDirectory.appendingPathComponent("assets", isDirectory: true)
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
@@ -464,7 +602,7 @@ final class CLITests: XCTestCase {
 
         let frontmatter = """
             ---
-            schema_version: 2
+            schema_version: \(schemaVersion)
             binding_type: pb
             interior_type: black_white
             paper_type: white
@@ -488,11 +626,12 @@ final class CLITests: XCTestCase {
     }
 
     private func writePNG(to url: URL, width: Int, height: Int) throws {
-        let context = try XCTUnwrap(CGContext(
-            data: nil, width: width, height: height,
-            bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.3, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try XCTUnwrap(context.makeImage())
@@ -500,6 +639,22 @@ final class CLITests: XCTestCase {
     }
 
     // MARK: - Readers
+
+    /// Run a command with stdout captured. The CLI's contract with a script is what
+    /// it prints, so these tests read the stream, not only the exit code.
+    private func capturingStdout(_ body: () -> Int32?) -> (code: Int32?, output: String) {
+        let pipe = Pipe()
+        let saved = dup(STDOUT_FILENO)
+        fflush(stdout)
+        dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+        let code = body()
+        fflush(stdout)
+        dup2(saved, STDOUT_FILENO)
+        close(saved)
+        pipe.fileHandleForWriting.closeFile()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return (code, String(decoding: data, as: UTF8.self))
+    }
 
     private func pixelSize(at url: URL) throws -> (width: Int, height: Int) {
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
@@ -520,11 +675,12 @@ final class CLITests: XCTestCase {
         let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         try pixels.withUnsafeMutableBytes { buffer in
-            let context = try XCTUnwrap(CGContext(
-                data: buffer.baseAddress, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let context = try XCTUnwrap(
+                CGContext(
+                    data: buffer.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         let index = ((height - 1 - y) * width + x) * 4
@@ -554,7 +710,8 @@ final class CLITests: XCTestCase {
             throw XCTSkip("MediaBox not found in PDF header")
         }
         let tail = text[range.upperBound...].prefix(60)
-        let numbers = tail
+        let numbers =
+            tail
             .split(whereSeparator: { !"0123456789.-".contains($0) })
             .compactMap { Double($0) }
         guard numbers.count >= 4 else {

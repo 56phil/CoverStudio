@@ -1,6 +1,25 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
+
+/// The File-menu actions a window offers. The commands resolve these from the
+/// focused window, so Open and New go through the same code as the buttons inside
+/// the window: saved state, undo history, and the remembered cover file all reset.
+struct DocumentActions {
+    let open: () -> Void
+    let newFromTemplate: () -> Void
+}
+
+private struct DocumentActionsKey: FocusedValueKey {
+    typealias Value = DocumentActions
+}
+
+extension FocusedValues {
+    var documentActions: DocumentActions? {
+        get { self[DocumentActionsKey.self] }
+        set { self[DocumentActionsKey.self] = newValue }
+    }
+}
 
 struct ContentView: View {
     @Binding var document: CoverStudioDocument
@@ -26,10 +45,17 @@ struct ContentView: View {
     @StateObject private var undoCoordinator = UndoCoordinator()
     @State private var previewResetID = UUID()
     @State private var savedData: CoverData?
+    /// True while an export runs in the background; the button is disabled meanwhile.
+    @State private var isExporting = false
 
     private var isDirty: Bool {
         guard let savedData else { return false }
         return savedData != document.data
+    }
+
+    /// Nil while the cover has no front image or no geometry to fit against.
+    private var fittedImageRequest: FrontImageFitter.Request? {
+        FrontImageFitter.Request(data: document.data, relativeTo: currentFileURL)
     }
 
     /// Project root derived from the opened file
@@ -55,15 +81,19 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             // Left: Inspector sidebar
-            InspectorView(data: Binding(
-                get: { document.data },
-                set: { newValue in
-                    let oldValue = document.data
-                    document.data = newValue
-                    undoCoordinator.register(old: oldValue, new: newValue)
-                }
-            ), selectedTab: $selectedTab, projectRoot: projectRoot, sourceURL: currentFileURL, onSelectProjectRoot: selectProjectRoot)
-                .navigationSplitViewColumnWidth(min: 320, ideal: inspectorIdealWidth, max: inspectorMaxWidth)
+            InspectorView(
+                data: Binding(
+                    get: { document.data },
+                    set: { newValue in
+                        let oldValue = document.data
+                        document.data = newValue
+                        undoCoordinator.register(old: oldValue, new: newValue)
+                    }
+                ), selectedTab: $selectedTab, projectRoot: projectRoot, sourceURL: currentFileURL,
+                onSelectProjectRoot: selectProjectRoot
+            )
+            .navigationSplitViewColumnWidth(
+                min: 320, ideal: inspectorIdealWidth, max: inspectorMaxWidth)
         } detail: {
             // Right: Live preview — isolated so render-state changes don't re-render InspectorView
             PreviewDetailView(
@@ -72,6 +102,7 @@ struct ContentView: View {
                 sourceURL: currentFileURL,
                 projectRoot: projectRoot,
                 resetID: previewResetID,
+                isExporting: isExporting,
                 onLoad: loadDocument,
                 onReload: reloadDocument,
                 onSave: saveDocument,
@@ -87,9 +118,18 @@ struct ContentView: View {
                 autoLoadSavedCover()
             }
         }
-        .onChange(of: document.data) { _, _ in
-            updateFittedImage()
+        .task(id: fittedImageRequest) {
+            guard let request = fittedImageRequest else { return }
+            // Coalesce a burst of edits, then write off the main thread: the copy is
+            // an artifact for the Front tab, never something the user waits on.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            await FittedImageWriter.shared.update(request)
         }
+        .focusedSceneValue(
+            \.documentActions,
+            DocumentActions(open: loadDocument, newFromTemplate: newDocument)
+        )
         .onChange(of: selectedTab) { _, tab in
             savedSelectedTab = tab.rawValue
         }
@@ -115,12 +155,13 @@ struct ContentView: View {
                 onCancel: { showExportOptions = false }
             )
         }
-        .background(KeyboardHandler(
-            showGuides: $showGuides,
-            selectedTab: $selectedTab,
-            saveAction: { saveDocument() },
-            exportAction: { openExportOptions() }
-        ))
+        .background(
+            KeyboardHandler(
+                showGuides: $showGuides,
+                selectedTab: $selectedTab,
+                saveAction: { saveDocument() },
+                exportAction: { openExportOptions() }
+            ))
     }
 
     private func saveDocument() {
@@ -143,7 +184,8 @@ struct ContentView: View {
         if let url = currentFileURL {
             panel.directoryURL = url.deletingLastPathComponent()
         } else if !savedProjectRoot.isEmpty {
-            panel.directoryURL = URL(fileURLWithPath: savedProjectRoot).appendingPathComponent("cover", isDirectory: true)
+            panel.directoryURL = URL(fileURLWithPath: savedProjectRoot).appendingPathComponent(
+                "cover", isDirectory: true)
         }
 
         if panel.runModal() == .OK, let url = panel.url {
@@ -194,7 +236,7 @@ struct ContentView: View {
 
     private func saveCommittedDocument() {
         let targetURL: URL
-        
+
         if let url = currentFileURL {
             targetURL = url
         } else if let root = projectRoot {
@@ -224,7 +266,7 @@ struct ContentView: View {
             }
             return
         }
-        
+
         do {
             try ProjectManager.save(document.data, to: targetURL)
             persistCurrentCoverFile(targetURL)
@@ -283,7 +325,7 @@ struct ContentView: View {
     private func autoLoadFromProject() {
         guard let root = projectRoot else { return }
         let loadURL = ProjectManager.preferredCoverFile(in: URL(fileURLWithPath: root))
-        
+
         if let url = loadURL {
             do {
                 try loadCoverFile(url)
@@ -295,11 +337,28 @@ struct ContentView: View {
 
     private func loadCoverFile(_ url: URL) throws {
         document.data = try ProjectManager.load(from: url)
+        // A hardcover file without the printer's template still has estimates
+        // worth showing: fill them so the preview and export can render.
+        document.data.materializeHardcoverTemplate()
         currentFileURL = url
         previewResetID = UUID()
         undoCoordinator.undoManager?.removeAllActions()
         persistCurrentCoverFile(url)
         savedData = document.data
+        NSApp.keyWindow?.isDocumentEdited = false
+    }
+
+    /// Start a fresh document. Mirrors `loadCoverFile`'s bookkeeping so a new file is
+    /// not dirty, cannot undo into the previous document, and does not get reopened
+    /// on the next launch.
+    private func newDocument() {
+        document.data = CoverData()
+        currentFileURL = nil
+        previewResetID = UUID()
+        undoCoordinator.undoManager?.removeAllActions()
+        savedData = document.data
+        savedCoverFilePath = ""
+        savedProjectRoot = ""
         NSApp.keyWindow?.isDocumentEdited = false
     }
 
@@ -316,24 +375,6 @@ struct ContentView: View {
         savedProjectRoot = ProjectManager.projectRoot(for: url).path
     }
 
-    /// Regenerate the fitted front-image copy after the source image or panel geometry
-    /// changed (trim switch, page count, binding, template dimensions).
-    private func updateFittedImage() {
-        do {
-            let geometry = try computeGeometry(from: document.data)
-            FrontImageFitter.updateFittedImage(
-                sourcePath: document.data.frontCoverImage,
-                fit: document.data.frontImageFit,
-                panelWidth: geometry.frontImageWidth,
-                panelHeight: geometry.totalHeight,
-                relativeTo: currentFileURL
-            )
-        } catch {
-            // Invalid or incomplete geometry (e.g. hardcover template not yet set):
-            // nothing to fit yet; the renderer will show its own error state.
-        }
-    }
-
     private func openExportOptions() {
         commitPendingFieldEdits()
         exportDirectoryPath = defaultExportDirectory().path
@@ -347,7 +388,8 @@ struct ContentView: View {
     /// to the opened file's folder when there is no book root, then to home.
     private func defaultExportDirectory() -> URL {
         if let root = projectRoot,
-           let coverDirectory = try? ProjectManager.exportDirectory(in: URL(fileURLWithPath: root)) {
+            let coverDirectory = try? ProjectManager.exportDirectory(in: URL(fileURLWithPath: root))
+        {
             return coverDirectory
         }
         if let currentFileURL {
@@ -358,6 +400,7 @@ struct ContentView: View {
 
     private func exportSelectedFormats() {
         commitPendingFieldEdits()
+        guard !isExporting else { return }
 
         guard exportPDF || exportPNG || exportJPG || exportKindle else {
             showAlert(title: "Choose an export format", message: "Select at least one format.")
@@ -366,72 +409,45 @@ struct ContentView: View {
 
         let trimmedBaseName = exportBaseName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedBaseName.isEmpty else {
-            showAlert(title: "Missing filename", message: "Enter a base filename for the exported files.")
+            showAlert(
+                title: "Missing filename", message: "Enter a base filename for the exported files.")
             return
         }
-        let outputBaseName = exportPrependBinding
-            ? "\(document.data.bindingType.rawValue)-\(trimmedBaseName)"
-            : trimmedBaseName
 
-        let directory = exportDirectoryPath.isEmpty
+        let directory =
+            exportDirectoryPath.isEmpty
             ? defaultExportDirectory()
             : URL(fileURLWithPath: exportDirectoryPath)
 
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let geometry = try computeGeometry(from: document.data)
-            let renderer = CoverRenderer(data: document.data, geometry: geometry, sourceURL: currentFileURL)
+        let request = ExportRequest(
+            data: document.data,
+            sourceURL: currentFileURL,
+            directory: directory,
+            baseName: trimmedBaseName,
+            prependBinding: exportPrependBinding,
+            binding: document.data.bindingType,
+            pdf: exportPDF,
+            png: exportPNG,
+            jpg: exportJPG,
+            kindle: exportKindle
+        )
 
-            var exported: [URL] = []
-            if exportPDF || exportPNG {
-                guard let fullImage = renderer.renderFullCover(includeGuides: false) else {
-                    throw CocoaError(.fileWriteUnknown)
-                }
-                if exportPDF {
-                    let pdfURL = directory.appendingPathComponent("\(outputBaseName).pdf")
-                    try CoverExporter.exportPDF(
-                        image: fullImage,
-                        widthInches: geometry.totalWidthInches,
-                        heightInches: geometry.totalHeightInches,
-                        to: pdfURL
-                    )
-                    exported.append(pdfURL)
-                }
-                if exportPNG {
-                    let pngURL = directory.appendingPathComponent("\(outputBaseName).png")
-                    try CoverExporter.exportPNG(image: fullImage, to: pngURL)
-                    exported.append(pngURL)
-                }
+        showExportOptions = false
+        isExporting = true
+        Task {
+            // Rendering and writing the files is not window work; doing it here froze
+            // the whole window for the length of the export.
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try request.run() }
+            }.value
+            isExporting = false
+            switch result {
+            case .success(let files):
+                let names = files.map(\.lastPathComponent).joined(separator: "\n")
+                showAlert(title: "Export complete", message: names)
+            case .failure(let error):
+                showAlert(title: "Could not export cover", message: error.localizedDescription)
             }
-
-            if exportJPG {
-                guard let frontImage = renderer.renderFrontCrop() else {
-                    throw CocoaError(.fileWriteUnknown)
-                }
-                let jpgURL = directory.appendingPathComponent("\(outputBaseName).jpg")
-                try CoverExporter.exportJPG(image: frontImage, to: jpgURL)
-                exported.append(jpgURL)
-            }
-
-            if exportKindle {
-                guard let ebookCover = renderer.renderEbookCover() else {
-                    throw CocoaError(.fileWriteUnknown)
-                }
-                // `kindle` takes the place of the binding prefix: the ebook cover
-                // is neither the paperback nor the hardcover wrap, and putting it
-                // beside `pb-cover.jpg` and `hc-cover.jpg` as `kindle-cover.jpg`
-                // reads as one family instead of a suffix on one of them.
-                let kindleURL = directory.appendingPathComponent(
-                    ExportNaming.ebook(base: trimmedBaseName))
-                try CoverExporter.exportJPG(image: ebookCover, to: kindleURL)
-                exported.append(kindleURL)
-            }
-
-            showExportOptions = false
-            let names = exported.map(\.lastPathComponent).joined(separator: "\n")
-            showAlert(title: "Export complete", message: names)
-        } catch {
-            showAlert(title: "Could not export cover", message: error.localizedDescription)
         }
     }
 
@@ -453,6 +469,7 @@ private struct PreviewDetailView: View {
     let sourceURL: URL?
     let projectRoot: String?
     let resetID: UUID
+    let isExporting: Bool
     var onLoad: () -> Void
     var onReload: () -> Void
     var onSave: () -> Void
@@ -474,17 +491,24 @@ private struct PreviewDetailView: View {
                 Button("Reload", systemImage: "arrow.clockwise") { onReload() }
                 Button("Save", systemImage: "square.and.arrow.down") { onSave() }
                 Button("Export\u{2026}", systemImage: "square.and.arrow.up") { onExport() }
+                    .disabled(isExporting)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(Color(white: 0.12))
 
-            PreviewPane(image: previewImage, errorMessage: errorMessage,
-                        widthInches: coverWidthInches, heightInches: coverHeightInches)
-                .id(resetID)
+            PreviewPane(
+                image: previewImage, errorMessage: errorMessage,
+                widthInches: coverWidthInches, heightInches: coverHeightInches
+            )
+            .id(resetID)
             StatusLine(data: data, projectRoot: projectRoot, validationIssues: validationIssues)
         }
         .onChange(of: data) { _, _ in scheduleRender() }
+        // Reload bumps `resetID` even when cover.md is byte-identical, so regenerated
+        // front art (make_art.py rewrites base.png) gets a fresh render; relying on
+        // `data` alone left the old art on screen.
+        .onChange(of: resetID) { _, _ in scheduleRender() }
         .onChange(of: showGuides) { _, _ in scheduleRender() }
         .onAppear { scheduleRender() }
     }
@@ -506,7 +530,8 @@ private struct PreviewDetailView: View {
         validationIssues = Validation.validate(capturedData, sourceURL: capturedSourceURL)
         do {
             let geometry = try computeGeometry(from: capturedData)
-            let renderer = CoverRenderer(data: capturedData, geometry: geometry, sourceURL: capturedSourceURL)
+            let renderer = CoverRenderer(
+                data: capturedData, geometry: geometry, sourceURL: capturedSourceURL)
 
             let image: CGImage? = await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -530,7 +555,7 @@ struct StatusLine: View {
     let projectRoot: String?
     let validationIssues: [Validation.Issue]
 
-    private var errorCount: Int   { validationIssues.filter { $0.severity == .error   }.count }
+    private var errorCount: Int { validationIssues.filter { $0.severity == .error }.count }
     private var warningCount: Int { validationIssues.filter { $0.severity == .warning }.count }
 
     var body: some View {
@@ -548,18 +573,24 @@ struct StatusLine: View {
 
             if errorCount > 0 {
                 Divider().frame(height: 14)
-                Label("\(errorCount) error\(errorCount == 1 ? "" : "s")",
-                      systemImage: "exclamationmark.circle.fill")
-                    .foregroundColor(.red)
-                    .help(validationIssues.filter { $0.severity == .error }
+                Label(
+                    "\(errorCount) error\(errorCount == 1 ? "" : "s")",
+                    systemImage: "exclamationmark.circle.fill"
+                )
+                .foregroundColor(.red)
+                .help(
+                    validationIssues.filter { $0.severity == .error }
                         .map { "\($0.field): \($0.message)" }.joined(separator: "\n"))
             }
             if warningCount > 0 {
                 Divider().frame(height: 14)
-                Label("\(warningCount) warning\(warningCount == 1 ? "" : "s")",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .help(validationIssues.filter { $0.severity == .warning }
+                Label(
+                    "\(warningCount) warning\(warningCount == 1 ? "" : "s")",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .foregroundColor(.orange)
+                .help(
+                    validationIssues.filter { $0.severity == .warning }
                         .map { "\($0.field): \($0.message)" }.joined(separator: "\n"))
             }
         }
@@ -583,54 +614,85 @@ struct KeyboardHandler: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            context.coordinator.handle(event)
+        let view = NSView()
+        context.coordinator.view = view
+        // Weak: AppKit keeps the monitor closure alive for the process, and a strong
+        // capture kept the coordinator alive too, so `deinit` never removed it.
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak coordinator = context.coordinator] event in
+            guard let coordinator else { return event }
+            return coordinator.handle(event)
         }
-        return NSView()
+        return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.showGuides   = { showGuides }
-        context.coordinator.setGuides    = { showGuides = $0 }
-        context.coordinator.getTab       = { selectedTab }
-        context.coordinator.setTab       = { selectedTab = $0 }
-        context.coordinator.saveAction   = saveAction
+        context.coordinator.showGuides = { showGuides }
+        context.coordinator.setGuides = { showGuides = $0 }
+        context.coordinator.getTab = { selectedTab }
+        context.coordinator.setTab = { selectedTab = $0 }
+        context.coordinator.saveAction = saveAction
         context.coordinator.exportAction = exportAction
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.tearDown()
     }
 
     final class Coordinator {
         var monitor: Any?
-        var showGuides:   () -> Bool             = { false }
-        var setGuides:    (Bool) -> Void         = { _ in }
-        var getTab:       () -> InspectorTab     = { .setup }
-        var setTab:       (InspectorTab) -> Void = { _ in }
-        var saveAction:   () -> Void             = {}
-        var exportAction: () -> Void             = {}
+        weak var view: NSView?
+        var showGuides: () -> Bool = { false }
+        var setGuides: (Bool) -> Void = { _ in }
+        var getTab: () -> InspectorTab = { .setup }
+        var setTab: (InspectorTab) -> Void = { _ in }
+        var saveAction: () -> Void = {}
+        var exportAction: () -> Void = {}
+
+        /// Every window installs a monitor; only the one whose window received the key
+        /// may act, or a shortcut is handled once per open window.
+        func accepts(_ eventWindow: NSWindow?) -> Bool {
+            guard let view, let eventWindow else { return false }
+            return eventWindow === view.window
+        }
 
         func handle(_ event: NSEvent) -> NSEvent? {
-            let flags   = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let key     = event.charactersIgnoringModifiers
+            guard accepts(event.window) else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let key = event.charactersIgnoringModifiers
             let cmdOnly = flags == .command
 
             if cmdOnly && key == "g" {
-                setGuides(!showGuides()); return nil
+                setGuides(!showGuides())
+                return nil
             } else if cmdOnly && key == "s" {
-                saveAction(); return nil
+                saveAction()
+                return nil
             } else if cmdOnly && key == "e" {
-                exportAction(); return nil
+                exportAction()
+                return nil
             } else if cmdOnly && key == "[" {
-                setTab(getTab().previous()); return nil
+                setTab(getTab().previous())
+                return nil
             } else if cmdOnly && key == "]" {
-                setTab(getTab().next()); return nil
+                setTab(getTab().next())
+                return nil
             } else if cmdOnly, let key, let digit = Int(key),
-                      digit >= 1 && digit <= InspectorTab.allCases.count {
-                setTab(InspectorTab.allCases[digit - 1]); return nil
+                digit >= 1 && digit <= InspectorTab.allCases.count
+            {
+                setTab(InspectorTab.allCases[digit - 1])
+                return nil
             }
             return event
         }
 
-        deinit {
+        func tearDown() {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        deinit {
+            tearDown()
         }
     }
 }

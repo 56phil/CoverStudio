@@ -458,6 +458,142 @@ final class ProjectManagerTests: XCTestCase {
     XCTAssertEqual(saved["author_photo_shape"] as? String, "raw")
   }
 
+  func testSwitchingBindingKeepsBothBindingsBackGeometry() throws {
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        binding_type: pb
+        blurb_offset_x_inches: 0.9
+        blurb_width_inches: 4.5
+        pb_back_blurb_offset_x_inches: 0.9
+        pb_back_blurb_width_inches: 4.5
+        hc_back_blurb_offset_x_inches: 2.2
+        hc_back_blurb_width_inches: 3.1
+        ---
+        """)
+
+    var data = try ProjectManager.load(from: coverURL)
+    XCTAssertEqual(data.blurbOffsetXInches, 0.9, accuracy: 0.0001)
+
+    // The editor's binding picker writes this directly. It must not leave the
+    // hardcover showing the paperback's geometry.
+    data.bindingType = .hc
+    XCTAssertEqual(data.blurbOffsetXInches, 2.2, accuracy: 0.0001)
+    XCTAssertEqual(data.blurbWidthInches, 3.1, accuracy: 0.0001)
+
+    // An edit made while the hardcover is shown belongs to the hardcover only.
+    data.blurbOffsetYInches = 0.35
+    try ProjectManager.save(data, to: coverURL)
+
+    let saved = try savedFrontmatterMap(from: coverURL)
+    XCTAssertEqual(try numericValue(saved, "pb_back_blurb_offset_x_inches"), 0.9, accuracy: 0.0001)
+    XCTAssertEqual(try numericValue(saved, "hc_back_blurb_offset_x_inches"), 2.2, accuracy: 0.0001)
+    XCTAssertEqual(try numericValue(saved, "hc_back_blurb_offset_y_inches"), 0.35, accuracy: 0.0001)
+
+    var reloaded = try ProjectManager.load(from: coverURL)
+    reloaded.bindingType = .pb
+    XCTAssertEqual(reloaded.blurbOffsetXInches, 0.9, accuracy: 0.0001)
+    XCTAssertEqual(reloaded.blurbOffsetYInches, 0, accuracy: 0.0001)
+  }
+
+  func testSavingAPaperbackDoesNotMaterializeHardcoverGeometry() throws {
+    // The hardcover follows the paperback until it is given a value. A save while
+    // the paperback is shown must not freeze that inheritance by writing the
+    // paperback's numbers into the hc_ keys.
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        binding_type: pb
+        blurb_offset_x_inches: 0.9
+        blurb_width_inches: 4.5
+        ---
+        """)
+
+    var data = try ProjectManager.load(from: coverURL)
+    data.blurbOffsetYInches = 0.2
+    try ProjectManager.save(data, to: coverURL)
+
+    let saved = try savedFrontmatterMap(from: coverURL)
+    XCTAssertNil(
+      saved["hc_back_blurb_offset_x_inches"],
+      "The hardcover has no value of its own, so no hc key should be written")
+    XCTAssertNil(saved["hc_back_blurb_width_inches"])
+
+    var reloaded = try ProjectManager.load(from: coverURL)
+    reloaded.bindingType = .hc
+    XCTAssertEqual(reloaded.blurbOffsetXInches, 0.9, accuracy: 0.0001)
+    XCTAssertEqual(reloaded.blurbWidthInches, 4.5, accuracy: 0.0001)
+  }
+
+  func testQuotedBooleansAreHonored() throws {
+    // A quoted "false" is a String to YAML. The strict Bool decode used to fail and
+    // fall back to the default, so a precomposed cover got text drawn over it.
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        front_text: "false"
+        spine_text: "no"
+        ---
+        """)
+
+    let data = try ProjectManager.load(from: coverURL)
+
+    XCTAssertFalse(data.frontText)
+    XCTAssertFalse(data.spineText)
+  }
+
+  func testHardcoverFrontOffsetsFollowCanonicalKeysWhenAbsent() throws {
+    // A hand-written hardcover cover.md uses the canonical front keys. Reading only
+    // hc_front_* left every offset at 0 and every scale at 1.
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        binding_type: hc
+        front_title_offset_y_inches: 0.3
+        front_title_scale: 1.2
+        front_title_center_x: true
+        ---
+        """)
+
+    let data = try ProjectManager.load(from: coverURL)
+
+    XCTAssertEqual(data.resolvedOffsetY(), 0.3, accuracy: 0.0001)
+    XCTAssertEqual(data.resolvedTitleScale(), 1.2, accuracy: 0.0001)
+    XCTAssertTrue(data.resolvedTitleCenterX())
+  }
+
+  func testSavingDoesNotMaterializeTheHardcoverCopies() throws {
+    // The hc_* keys mean "the hardcover has its own value". Writing the paperback's
+    // numbers into them on a save froze the inheritance permanently.
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        binding_type: pb
+        blurb: Shared blurb.
+        author_bio: Shared bio.
+        front_title_offset_y_inches: 0.25
+        ---
+        """)
+
+    var data = try ProjectManager.load(from: coverURL)
+    data.title = "Edited"
+    try ProjectManager.save(data, to: coverURL)
+
+    let saved = try savedFrontmatterMap(from: coverURL)
+    XCTAssertNil(saved["hc_blurb"])
+    XCTAssertNil(saved["hc_author_bio"])
+    XCTAssertNil(saved["hc_front_title_offset_y_inches"])
+
+    // The inheritance itself still works.
+    XCTAssertEqual(data.hcBlurb, "Shared blurb.")
+    XCTAssertEqual(data.hcFrontTitleOffsetYInches, 0.25, accuracy: 0.0001)
+  }
+
   func testResetDefaultLocationsRestoresAllLayoutOffsetsAndSizes() {
     var data = CoverData()
     data.frontCoverImageOffsetXInches = 0.12

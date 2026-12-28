@@ -93,6 +93,16 @@ enum CLI {
     if command.hasPrefix("-") { return nil }
 
     let options = Array(arguments.dropFirst())
+    // `--help` and `--version` are documented as common options, so honor them
+    // wherever they appear rather than only when they are the whole command.
+    if options.contains("-h") || options.contains("--help") {
+      print(usageText)
+      return CLIExit.ok
+    }
+    if options.contains("-V") || options.contains("--version") {
+      print("CoverStudio \(coverStudioVersion)")
+      return CLIExit.ok
+    }
 
     switch command {
     case "render":
@@ -109,8 +119,17 @@ enum CLI {
 
   // ── Commands ───────────────────────────────────────
 
+  /// Options each command declares. A misspelled option that is silently ignored is
+  /// exactly the kind a build script notices only when its output is wrong.
+  private static let renderOptions: Set<String> = [
+    "cover", "out-pdf", "out-png", "out-front", "out-kindle", "front-format",
+    "front-quality", "dpi", "bind", "no-fit", "guides", "force", "json",
+  ]
+  private static let validateOptions: Set<String> = ["cover", "strict", "json"]
+  private static let inspectOptions: Set<String> = ["cover", "bind", "json"]
+
   private static func runRender(_ options: [String]) -> Int32 {
-    guard let parsed = Parsed(options) else {
+    guard let parsed = Parsed(options, allowed: renderOptions) else {
       FileHandle.standardError.write(Data("Could not parse options.\n".utf8))
       return CLIExit.usage
     }
@@ -167,26 +186,27 @@ enum CLI {
 
     do {
       let coverURL = try resolveCover(coverArgument)
-      var bindingOverride: BindingType? = nil
+      var data = try ProjectManager.load(from: coverURL)
       if let binding = parsed.value("bind") {
         guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
           FileHandle.standardError.write(Data("render: --bind must be pb or hc.\n".utf8))
           return CLIExit.usage
         }
-        bindingOverride = parsedBinding
+        // Every binding-specific field is stored per binding and resolved through
+        // `bindingType`, so setting it here is the whole override.
+        data.bindingType = parsedBinding
       }
-      var data = try ProjectManager.load(from: coverURL, bindingOverride: bindingOverride)
-
-      if let bindingOverride {
-        data.bindingType = bindingOverride
-      }
+      // A hardcover cover without the printer's template still needs geometry.
+      // This fills the same KDP estimates the editor's template fields display.
+      data.materializeHardcoverTemplate()
 
       // Validation runs before rendering so a broken cover fails loudly rather
       // than producing a plausible image with a missing front art or a bad color.
       let issues = Validation.validate(data, sourceURL: coverURL)
       let errors = issues.filter { $0.severity == .error }
       if !errors.isEmpty, !parsed.flag("force") {
-        report(issues, asJSON: false)
+        // A script that asked for JSON must get JSON, even when the cover is bad.
+        report(issues, asJSON: parsed.flag("json"), failed: true)
         FileHandle.standardError.write(
           Data(
             "render: refusing to render \(errors.count) validation error(s). Pass --force to override.\n"
@@ -212,14 +232,33 @@ enum CLI {
 
       var written: [String] = []
 
-      if let pdfPath = parsed.value("out-pdf") {
-        guard let full = renderer.renderFullCover(includeGuides: includeGuides) else {
+      // One wrap per guide setting. The PDF and PNG take the guided render when
+      // --guides is passed; the crops always come from the plain one. Rendering
+      // each output separately painted the same 300 DPI wrap three or four times.
+      var plainWrap: CGImage?
+      var guidedWrap: CGImage?
+      func wrap(includeGuides guided: Bool) throws -> CGImage {
+        if guided {
+          if let guidedWrap { return guidedWrap }
+          guard let image = renderer.renderFullCover(includeGuides: true) else {
+            throw CLIError.renderFailed
+          }
+          guidedWrap = image
+          return image
+        }
+        if let plainWrap { return plainWrap }
+        guard let image = renderer.renderFullCover(includeGuides: false) else {
           throw CLIError.renderFailed
         }
+        plainWrap = image
+        return image
+      }
+
+      if let pdfPath = parsed.value("out-pdf") {
         let url = URL(fileURLWithPath: pdfPath)
         try makeParentDirectory(for: url)
         try CoverExporter.exportPDF(
-          image: full,
+          image: try wrap(includeGuides: includeGuides),
           widthInches: geometry.totalWidthInches,
           heightInches: geometry.totalHeightInches,
           to: url
@@ -228,17 +267,15 @@ enum CLI {
       }
 
       if let pngPath = parsed.value("out-png") {
-        guard let full = renderer.renderFullCover(includeGuides: includeGuides) else {
-          throw CLIError.renderFailed
-        }
         let url = URL(fileURLWithPath: pngPath)
         try makeParentDirectory(for: url)
-        try CoverExporter.exportPNG(image: full, dpi: dpi, to: url)
+        try CoverExporter.exportPNG(
+          image: try wrap(includeGuides: includeGuides), dpi: dpi, to: url)
         written.append(url.path)
       }
 
       if let frontPath = parsed.value("out-front") {
-        guard let front = renderer.renderFrontCrop() else {
+        guard let front = renderer.renderFrontCrop(of: try wrap(includeGuides: false)) else {
           throw CLIError.renderFailed
         }
         let url = URL(fileURLWithPath: frontPath)
@@ -252,7 +289,7 @@ enum CLI {
       }
 
       if let kindlePath = parsed.value("out-kindle") {
-        guard let cover = renderer.renderEbookCover() else {
+        guard let cover = renderer.renderEbookCover(of: try wrap(includeGuides: false)) else {
           throw CLIError.renderFailed
         }
         let url = URL(fileURLWithPath: kindlePath)
@@ -299,21 +336,28 @@ enum CLI {
   }
 
   private static func runValidate(_ options: [String]) -> Int32 {
-    guard let parsed = Parsed(options), let coverArgument = parsed.coverArgument else {
+    guard let parsed = Parsed(options, allowed: validateOptions),
+      let coverArgument = parsed.coverArgument
+    else {
       FileHandle.standardError.write(
         Data("validate: a cover file or project directory is required.\n".utf8))
       return CLIExit.usage
     }
+    if let problem = parsed.problem {
+      FileHandle.standardError.write(Data("\(problem)\n".utf8))
+      return CLIExit.usage
+    }
     do {
       let coverURL = try resolveCover(coverArgument)
-      let data = try ProjectManager.load(from: coverURL)
+      var data = try ProjectManager.load(from: coverURL)
+      data.materializeHardcoverTemplate()
       let issues = Validation.validate(data, sourceURL: coverURL)
 
       let failed =
         issues.contains { $0.severity == .error }
         || (parsed.flag("strict") && issues.contains { $0.severity == .warning })
 
-      report(issues, asJSON: parsed.flag("json"))
+      report(issues, asJSON: parsed.flag("json"), failed: failed)
       return failed ? CLIExit.invalidCover : CLIExit.ok
     } catch {
       return fail(error)
@@ -321,25 +365,28 @@ enum CLI {
   }
 
   private static func runInspect(_ options: [String]) -> Int32 {
-    guard let parsed = Parsed(options), let coverArgument = parsed.coverArgument else {
+    guard let parsed = Parsed(options, allowed: inspectOptions),
+      let coverArgument = parsed.coverArgument
+    else {
       FileHandle.standardError.write(
         Data("inspect: a cover file or project directory is required.\n".utf8))
       return CLIExit.usage
     }
+    if let problem = parsed.problem {
+      FileHandle.standardError.write(Data("\(problem)\n".utf8))
+      return CLIExit.usage
+    }
     do {
       let coverURL = try resolveCover(coverArgument)
-      var bindingOverride: BindingType? = nil
+      var data = try ProjectManager.load(from: coverURL)
       if let binding = parsed.value("bind") {
         guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
           FileHandle.standardError.write(Data("inspect: --bind must be pb or hc.\n".utf8))
           return CLIExit.usage
         }
-        bindingOverride = parsedBinding
+        data.bindingType = parsedBinding
       }
-      var data = try ProjectManager.load(from: coverURL, bindingOverride: bindingOverride)
-      if let bindingOverride {
-        data.bindingType = bindingOverride
-      }
+      data.materializeHardcoverTemplate()
       let geometry = try computeGeometry(from: data)
 
       let fields: [(String, Any)] = [
@@ -392,10 +439,15 @@ enum CLI {
       throw CLIError.coverNotFound(argument)
     }
     if isDirectory.boolValue {
-      guard let preferred = ProjectManager.preferredCoverFile(in: candidate) else {
-        throw CLIError.noCoverInProject(argument)
+      if let preferred = ProjectManager.preferredCoverFile(in: candidate) {
+        return preferred
       }
-      return preferred
+      // The `cover` folder itself is a legitimate argument: it holds cover.md.
+      let direct = candidate.appendingPathComponent("cover.md")
+      if FileManager.default.fileExists(atPath: direct.path) {
+        return direct
+      }
+      throw CLIError.noCoverInProject(argument)
     }
     return candidate
   }
@@ -407,10 +459,10 @@ enum CLI {
     }
   }
 
-  private static func report(_ issues: [Validation.Issue], asJSON: Bool) {
+  private static func report(_ issues: [Validation.Issue], asJSON: Bool, failed: Bool) {
     if asJSON {
       let payload: [String: Any] = [
-        "ok": !issues.contains { $0.severity == .error },
+        "ok": !failed,
         "issues": issues.map {
           ["severity": $0.severity.rawValue, "field": $0.field, "message": $0.message]
         },
@@ -463,7 +515,7 @@ struct Parsed {
     "json", "strict", "guides", "no-fit", "force", "help",
   ]
 
-  init?(_ arguments: [String]) {
+  init?(_ arguments: [String], allowed: Set<String>? = nil) {
     var values: [String: String] = [:]
     var flags: Set<String> = []
     var positionals: [String] = []
@@ -474,12 +526,21 @@ struct Parsed {
       let argument = arguments[index]
       if argument.hasPrefix("--") {
         let name = String(argument.dropFirst(2))
+        if let allowed, !allowed.contains(name) {
+          problem = "Unknown option --\(name)."
+          index += 1
+          // Swallow a stray value so it does not become the cover argument.
+          if index < arguments.count, !arguments[index].hasPrefix("-") { index += 1 }
+          continue
+        }
         if Self.booleanFlags.contains(name) {
           flags.insert(name)
           index += 1
           continue
         }
-        guard index + 1 < arguments.count else {
+        // A following option is not this option's value: `--out-png --json` used to
+        // write a file literally named `--json` and drop the flag.
+        guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--") else {
           problem = "Option --\(name) needs a value."
           index += 1
           continue

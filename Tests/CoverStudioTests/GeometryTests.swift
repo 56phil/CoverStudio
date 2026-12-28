@@ -204,6 +204,144 @@ final class GeometryTests: XCTestCase {
 
   // MARK: - Error cases
 
+  // Switching a paperback project to hardcover used to display the KDP estimates in
+  // the template fields without storing them, so the renderer still reported a
+  // missing template. Materializing them is what makes the switch usable.
+  func testSwitchingToHardcoverMaterializesTheTemplate() throws {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.pbPageCount = 173
+    data.hcPageCount = 173
+    XCTAssertNil(data.templateFullCoverWidth)
+
+    data.bindingType = .hc
+    data.materializeHardcoverTemplate()
+
+    let defaults = HCDefaults(trimWidth: 6, trimHeight: 9)
+    let spine = defaults.spineWidth(
+      for: 173, interior: data.interiorType, paper: data.paperType)
+    XCTAssertEqual(
+      try XCTUnwrap(data.templateFrontCoverWidth), defaults.frontWidth, accuracy: 0.0001)
+    XCTAssertEqual(
+      try XCTUnwrap(data.templateFrontCoverHeight), defaults.frontHeight, accuracy: 0.0001)
+    XCTAssertEqual(
+      try XCTUnwrap(data.templateFullCoverHeight), defaults.fullHeight, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(data.templateSpineWidth), spine, accuracy: 0.0001)
+    XCTAssertEqual(
+      try XCTUnwrap(data.templateFullCoverWidth),
+      defaults.frontWidth * 2 + spine + defaults.wrapWidth * 2,
+      accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(data.templateHingeWidth), defaults.hingeWidth, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(data.templateWrapWidth), defaults.wrapWidth, accuracy: 0.0001)
+
+    // The point of filling them: the renderer now has what it needs.
+    XCTAssertNoThrow(try computeGeometry(from: data))
+  }
+
+  func testMaterializingTheTemplateKeepsPrinterValues() {
+    var data = CoverData()
+    data.bindingType = .hc
+    data.templateFullCoverWidth = 13.996
+    data.templateSpineWidth = 0.421
+
+    data.materializeHardcoverTemplate()
+
+    XCTAssertEqual(data.templateFullCoverWidth, 13.996)
+    XCTAssertEqual(data.templateSpineWidth, 0.421)
+    XCTAssertEqual(data.templateHingeWidth ?? 0, 0.394, accuracy: 0.0001)
+  }
+
+  func testMaterializingDoesNothingForPaperback() {
+    var data = CoverData()
+    data.bindingType = .pb
+
+    data.materializeHardcoverTemplate()
+
+    XCTAssertNil(data.templateFullCoverWidth)
+    XCTAssertNil(data.templateSpineWidth)
+  }
+
+  func testInteriorChangeClampsAnUnavailablePaper() {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.paperType = .cream
+    data.interiorType = .standardColor
+
+    data.clampPaperTypeToAvailable()
+
+    XCTAssertEqual(data.paperType, .white)
+    XCTAssertNoThrow(try computeGeometry(from: data))
+  }
+
+  func testClampingKeepsAnAvailablePaper() {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.paperType = .cream
+    data.interiorType = .blackWhite
+
+    data.clampPaperTypeToAvailable()
+
+    XCTAssertEqual(data.paperType, .cream)
+  }
+
+  func testHardcoverDoesNotOfferGroundwood() {
+    var data = CoverData()
+    data.bindingType = .hc
+    XCTAssertFalse(data.availablePaperTypes.contains(.groundwood))
+    XCTAssertTrue(data.availablePaperTypes.contains(.cream))
+  }
+
+  func testTurningOffThePresetSeedsCustomDimensions() throws {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.trimSize = .sixX9
+
+    data.setUsesPresetTrim(false)
+
+    XCTAssertEqual(data.trimSize, .custom)
+    XCTAssertFalse(data.platformPreset)
+    XCTAssertEqual(data.customTrimWidthInches, 6, accuracy: 0.0001)
+    XCTAssertEqual(data.customTrimHeightInches, 9, accuracy: 0.0001)
+    XCTAssertEqual(try computeGeometry(from: data).frontWidthInches, 6, accuracy: 0.0001)
+  }
+
+  func testTurningThePresetBackOnSnapsToTheNearest() {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.setUsesPresetTrim(false)
+
+    data.setUsesPresetTrim(true)
+
+    XCTAssertEqual(data.trimSize, .sixX9)
+    XCTAssertTrue(data.platformPreset)
+  }
+
+  func testCustomDimensionsSnapToTheMatchingPreset() {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.trimSize = .custom
+    data.customTrimWidthInches = 5.5
+    data.customTrimHeightInches = 8.5
+
+    data.setUsesPresetTrim(true)
+
+    XCTAssertEqual(data.trimSize, .five5X8_5)
+  }
+
+  func testHardcoversDoNotSnapToAPaperbackTrim() {
+    var data = CoverData()
+    data.bindingType = .hc
+    data.trimSize = .custom
+    data.customTrimWidthInches = 5.0
+    data.customTrimHeightInches = 8.0
+
+    data.setUsesPresetTrim(true)
+
+    XCTAssertNotEqual(data.trimSize, .fiveX8, "5×8 is not offered as a hardcover preset")
+  }
+
+  // MARK: - Error cases
+
   func testGeometryThrowsForZeroCustomTrimWidth() {
     var data = CoverData()
     data.bindingType = .pb

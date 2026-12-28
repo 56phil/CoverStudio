@@ -1,60 +1,49 @@
 import AppKit
 import SwiftUI
 
-// ── KDP Hardcover Template Defaults ──────────────────────────────────
-// These are the exact output from KDP's cover template calculator.
-// Hinge (0.394") and wrap (0.591") are constant across all trim sizes.
-// Front cover is trim + 0.197" wide, trim + 0.236" tall.
-// Full cover = frontWidth×2 + spine + wrap×2 (hinge is a fold within the total width).
-// Spine width comes from the calculator and varies by page count.
-
-struct HCDefaults {
- let frontWidth: Double
- let frontHeight: Double
- let hingeWidth: Double = 0.394
- let wrapWidth: Double = 0.591
-
- /// Spine width computed from page count using KDP's hardcover formula:
- /// page block (pages × paper thickness) + 0.189" board allowance.
- /// Verified against KDP's calculator: 100 pages B&W white → 0.4142".
- func spineWidth(
-  for pageCount: Int, interior: InteriorType = .blackWhite, paper: PaperType = .white
- ) -> Double {
-  Double(pageCount) * (spineMultipliers[interior]?[paper] ?? 0.002252) + 0.189
- }
-
- /// Full cover width = front×2 + spine + wrap×2 (hinge does NOT add width)
- func fullWidth(
-  for pageCount: Int, interior: InteriorType = .blackWhite, paper: PaperType = .white
- ) -> Double {
-  frontWidth * 2 + spineWidth(for: pageCount, interior: interior, paper: paper) + wrapWidth * 2
- }
-
- /// Full cover height = front height + wrap×2
- var fullHeight: Double {
-  frontHeight + wrapWidth * 2
- }
-
- init(trimWidth: Double, trimHeight: Double) {
-  frontWidth = trimWidth + 0.197
-  frontHeight = trimHeight + 0.236
- }
-}
-
 struct SetupTab: View {
  @Binding var data: CoverData
  let projectRoot: String?
  let onSelectProjectRoot: () -> Void
 
- private var hcDefaults: HCDefaults {
-  let (w, h): (Double, Double)
-  if data.trimSize == .custom {
-   w = data.customTrimWidthInches
-   h = data.customTrimHeightInches
-  } else {
-   (w, h) = data.trimSize.dimensions
-  }
-  return HCDefaults(trimWidth: w, trimHeight: h)
+ private var bindingType: Binding<BindingType> {
+  // Switching to hardcover has to fill the template the renderer needs, from the
+  // same estimates the template fields show, in the same undo step as the switch.
+  // The binding also decides which papers exist (no groundwood hardcover).
+  Binding(
+   get: { data.bindingType },
+   set: { newValue in
+    var updated = data
+    updated.bindingType = newValue
+    updated.materializeHardcoverTemplate()
+    updated.clampPaperTypeToAvailable()
+    data = updated
+   })
+ }
+
+ private var interiorType: Binding<InteriorType> {
+  // Colour interiors print on white only. Leaving Cream selected gave the
+  // renderer a paper it has no spine width for, and the cover refused to draw.
+  Binding(
+   get: { data.interiorType },
+   set: { newValue in
+    var updated = data
+    updated.interiorType = newValue
+    updated.clampPaperTypeToAvailable()
+    data = updated
+   })
+ }
+
+ private var platformPreset: Binding<Bool> {
+  // The toggle moves trim_size, not just whether the picker is on screen: turning it
+  // off used to hide every trim control while the preset stayed in effect.
+  Binding(
+   get: { data.trimSize != .custom },
+   set: { enabled in
+    var updated = data
+    updated.setUsesPresetTrim(enabled)
+    data = updated
+   })
  }
 
  private var activePageCount: Binding<Int> {
@@ -94,14 +83,14 @@ struct SetupTab: View {
 
    // ── Binding ──
    Section("Binding") {
-    Picker("Type", selection: $data.bindingType) {
+    Picker("Type", selection: bindingType) {
      ForEach(BindingType.allCases, id: \.self) { Text($0.label).tag($0) }
     }
-    Picker("Interior", selection: $data.interiorType) {
+    Picker("Interior", selection: interiorType) {
      ForEach(InteriorType.allCases, id: \.self) { Text($0.label).tag($0) }
     }
     Picker("Paper", selection: $data.paperType) {
-     ForEach(PaperType.options(for: data.interiorType, binding: data.bindingType), id: \.self) {
+     ForEach(data.availablePaperTypes, id: \.self) {
       Text($0.label).tag($0)
      }
     }
@@ -109,8 +98,8 @@ struct SetupTab: View {
 
    // ── Trim ──
    Section("Trim") {
-    Toggle("Use Preset", isOn: $data.platformPreset)
-    if data.platformPreset {
+    Toggle("Use Preset", isOn: platformPreset)
+    if data.trimSize != .custom {
      Picker("Size", selection: $data.trimSize) {
       let presets =
        data.bindingType == .pb
@@ -118,8 +107,13 @@ struct SetupTab: View {
        : TrimPreset.hardcoverPresets()
       ForEach(presets, id: \.self) { preset in Text(preset.label).tag(preset) }
      }
-     .onChange(of: data.trimSize) { _, _ in
+     .onChange(of: data.trimSize) { previous, newValue in
       data.frontCoverImageCentered = true
+      // Picking Custom keeps the size the picker was showing.
+      if newValue == .custom, previous != .custom {
+       data.customTrimWidthInches = previous.dimensions.width
+       data.customTrimHeightInches = previous.dimensions.height
+      }
      }
     }
     if data.trimSize == .custom {
@@ -169,7 +163,7 @@ struct SetupTab: View {
       value: Binding(
        get: {
         data.templateFullCoverWidth
-         ?? hcDefaults.fullWidth(
+         ?? data.hardcoverDefaults.fullWidth(
           for: data.resolvedPageCount(), interior: data.interiorType, paper: data.paperType)
        },
        set: { data.templateFullCoverWidth = $0 }))
@@ -177,19 +171,19 @@ struct SetupTab: View {
      TemplateField(
       "Full cover height",
       value: Binding(
-       get: { data.templateFullCoverHeight ?? hcDefaults.fullHeight },
+       get: { data.templateFullCoverHeight ?? data.hardcoverDefaults.fullHeight },
        set: { data.templateFullCoverHeight = $0 }))
 
      TemplateField(
       "Front cover width",
       value: Binding(
-       get: { data.templateFrontCoverWidth ?? hcDefaults.frontWidth },
+       get: { data.templateFrontCoverWidth ?? data.hardcoverDefaults.frontWidth },
        set: { data.templateFrontCoverWidth = $0 }))
 
      TemplateField(
       "Front cover height",
       value: Binding(
-       get: { data.templateFrontCoverHeight ?? hcDefaults.frontHeight },
+       get: { data.templateFrontCoverHeight ?? data.hardcoverDefaults.frontHeight },
        set: { data.templateFrontCoverHeight = $0 }))
 
      TemplateField(
@@ -197,7 +191,7 @@ struct SetupTab: View {
       value: Binding(
        get: {
         data.templateSpineWidth
-         ?? hcDefaults.spineWidth(
+         ?? data.hardcoverDefaults.spineWidth(
           for: data.resolvedPageCount(), interior: data.interiorType, paper: data.paperType)
        },
        set: { data.templateSpineWidth = $0 }))
@@ -205,13 +199,13 @@ struct SetupTab: View {
      TemplateField(
       "Hinge width",
       value: Binding(
-       get: { data.templateHingeWidth ?? hcDefaults.hingeWidth },
+       get: { data.templateHingeWidth ?? data.hardcoverDefaults.hingeWidth },
        set: { data.templateHingeWidth = $0 }))
 
      TemplateField(
       "Wrap width",
       value: Binding(
-       get: { data.templateWrapWidth ?? hcDefaults.wrapWidth },
+       get: { data.templateWrapWidth ?? data.hardcoverDefaults.wrapWidth },
        set: { data.templateWrapWidth = $0 }))
     } header: {
      Label("Hardcover Template", systemImage: "ruler")

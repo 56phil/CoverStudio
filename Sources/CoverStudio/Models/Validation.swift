@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 struct Validation {
@@ -12,18 +13,6 @@ struct Validation {
 
     static func validate(_ data: CoverData, sourceURL: URL? = nil) -> [Issue] {
         var issues: [Issue] = []
-
-        // Required string fields
-        let required: [(String, String)] = [
-            ("binding_type", data.bindingType.rawValue),
-            ("interior_type", data.interiorType.rawValue),
-            ("paper_type", data.paperType.rawValue),
-            ("trim_size", data.trimSize.rawValue),
-        ]
-        for (key, value) in required where value.isEmpty {
-            issues.append(
-                Issue(severity: .error, field: key, message: "Required value is missing."))
-        }
 
         // Custom trim
         if data.trimSize == .custom {
@@ -59,12 +48,53 @@ struct Validation {
             }
         }
 
+        // Paper. A hand-edited file can name a paper its interior does not offer
+        // (Standard Color on Cream), and the renderer then has no spine width for it.
+        if !data.availablePaperTypes.contains(data.paperType) {
+            let available = data.availablePaperTypes.map(\.label).joined(separator: ", ")
+            issues.append(
+                Issue(
+                    severity: .error, field: "paper_type",
+                    message:
+                        "\(data.interiorType.label) is not available on \(data.paperType.label.lowercased()) paper. Use \(available)."
+                ))
+        }
+
         // Page count
         if data.resolvedPageCount() < 24 {
             issues.append(
                 Issue(
                     severity: .error, field: "page_count",
                     message: "Print books usually require at least 24 pages."))
+        }
+
+        // Spine width against the page count. A spine that disagrees with the interior
+        // prints a wrap that does not fit the book, and this is the only place that
+        // knows the page count; the renderer just draws whatever it is told.
+        let pages = data.resolvedPageCount()
+        if data.bindingType == .hc, let templateSpine = data.templateSpineWidth {
+            let expected = data.hardcoverDefaults.spineWidth(
+                for: pages, interior: data.interiorType, paper: data.paperType)
+            if abs(templateSpine - expected) > 0.02 {
+                issues.append(
+                    Issue(
+                        severity: .warning, field: "template_spine_width",
+                        message:
+                            "Template spine is \(format(templateSpine))in but \(pages) pages give \(format(expected))in. Check the page count or the template."
+                    ))
+            }
+        } else if data.bindingType == .pb, data.customSpineWidthInches > 0,
+            let perPage = spineMultipliers[data.interiorType]?[data.paperType]
+        {
+            let expected = Double(pages) * perPage
+            if abs(data.customSpineWidthInches - expected) > 0.02 {
+                issues.append(
+                    Issue(
+                        severity: .warning, field: "custom_spine_width_inches",
+                        message:
+                            "Spine width is \(format(data.customSpineWidthInches))in but \(pages) pages give \(format(expected))in. Check the page count or the spine width."
+                    ))
+            }
         }
 
         // Front cover image
@@ -107,6 +137,15 @@ struct Validation {
                         message: "\(label) must be a HEX color such as #daa520."))
             }
         }
+        let spineColor = data.spineColor.trimmingCharacters(in: .whitespaces)
+        if !spineColor.isEmpty, spineColor.lowercased() != "auto",
+            !isValidHexColor(spineColor)
+        {
+            issues.append(
+                Issue(
+                    severity: .error, field: "spine_color",
+                    message: "Spine color must be a HEX color such as #6C1715, or auto."))
+        }
 
         // Hardcover template
         if data.bindingType == .hc {
@@ -127,6 +166,26 @@ struct Validation {
             }
         }
 
+        // Fonts. The renderer resolves these through NSFont(name:), which takes a
+        // PostScript or family name; when it misses, AppKit substitutes a system font
+        // and the cover silently changes typeface. `font_bold: EBGaramond12-AllSC` in
+        // a real project rendered Helvetica this way, with no diagnostic at all.
+        for (field, name) in [
+            ("font_title", data.fontTitle),
+            ("font_bold", data.fontBold),
+            ("font_regular", data.fontRegular),
+            ("font_italic", data.fontItalic),
+        ] where !name.trimmingCharacters(in: .whitespaces).isEmpty {
+            if NSFont(name: name, size: 12) == nil {
+                issues.append(
+                    Issue(
+                        severity: .warning, field: field,
+                        message:
+                            "Font \"\(name)\" is not installed; the renderer substitutes a system font."
+                    ))
+            }
+        }
+
         // Custom trim info
         if data.trimSize == .custom {
             issues.append(
@@ -140,14 +199,16 @@ struct Validation {
         // Scale fields
         for (field, scale) in [
             ("front_title_scale", data.frontTitleScale),
+            ("front_subtitle_scale", data.frontSubtitleScale),
             ("front_author_scale", data.frontAuthorScale),
             ("hc_front_title_scale", data.hcFrontTitleScale),
+            ("hc_front_subtitle_scale", data.hcFrontSubtitleScale),
             ("hc_front_author_scale", data.hcFrontAuthorScale),
-        ] where scale == 0 {
+        ] where scale <= 0 {
             issues.append(
                 Issue(
                     severity: .warning, field: field,
-                    message: "Scale is 0 — text will be invisible."))
+                    message: "Scale is 0 or negative — text will be invisible or mirrored."))
         }
 
         // Blurb warning
@@ -183,6 +244,10 @@ struct Validation {
     }
 
     private static let hexColorRegex = try! NSRegularExpression(pattern: "^#?[0-9a-fA-F]{6}$")
+
+    private static func format(_ inches: Double) -> String {
+        String(format: "%.3f", inches)
+    }
 
     private static func isValidHexColor(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespaces)

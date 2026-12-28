@@ -214,6 +214,97 @@ final class FrontImageFitterTests: XCTestCase {
         XCTAssertTrue(px.contains { $0.red > 200 && $0.green < 80 && $0.blue < 80 })
     }
 
+    // ── Cache checks ──────────────────────────────────────────────────
+
+    func testPixelSizeComesFromTheImageHeader() throws {
+        let source = try makeSourceImage(width: 640, height: 960)
+
+        let size = try XCTUnwrap(FrontImageFitter.pixelSize(atPath: source.path))
+
+        XCTAssertEqual(size.width, 640)
+        XCTAssertEqual(size.height, 960)
+    }
+
+    func testChangingTheFitModeRewritesTheFittedCopy() throws {
+        let source = try makeSourceImage(width: 1200, height: 800)  // 3:2 art
+
+        let fittedPath = try XCTUnwrap(
+            FrontImageFitter.updateFittedImage(
+                sourcePath: source.path, fit: .fit,
+                panelWidth: 600, panelHeight: 900, relativeTo: nil))
+        XCTAssertEqual(FrontImageFitter.stampedMode(atPath: fittedPath), "fit")
+
+        // Same panel size, same source file, different mode: a cache hit here would
+        // leave the old pixels in place and mislabel the copy.
+        _ = FrontImageFitter.updateFittedImage(
+            sourcePath: source.path, fit: .stretch,
+            panelWidth: 600, panelHeight: 900, relativeTo: nil)
+
+        XCTAssertEqual(FrontImageFitter.stampedMode(atPath: fittedPath), "stretch")
+    }
+
+    func testACurrentFittedCopyIsNotRewritten() throws {
+        let source = try makeSourceImage(width: 600, height: 900)
+        let fittedPath = try XCTUnwrap(
+            FrontImageFitter.updateFittedImage(
+                sourcePath: source.path, fit: .cover,
+                panelWidth: 300, panelHeight: 450, relativeTo: nil))
+        let firstWrite = try modificationDate(of: fittedPath)
+
+        Thread.sleep(forTimeInterval: 0.05)
+        _ = FrontImageFitter.updateFittedImage(
+            sourcePath: source.path, fit: .cover,
+            panelWidth: 300, panelHeight: 450, relativeTo: nil)
+
+        XCTAssertEqual(
+            try modificationDate(of: fittedPath), firstWrite,
+            "A current copy must not be rewritten")
+    }
+
+    private func modificationDate(of path: String) throws -> Date {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        return try XCTUnwrap(attributes[.modificationDate] as? Date)
+    }
+
+    // ── What triggers a regeneration ─────────────────────────────────
+
+    func testTheFitRequestIgnoresCopyAndTextOffsets() throws {
+        var data = CoverData()
+        data.bindingType = .pb
+        data.frontCoverImage = "cover/assets/base.png"
+        let original = try XCTUnwrap(FrontImageFitter.Request(data: data, relativeTo: nil))
+
+        data.title = "A much longer title"
+        data.frontTitleOffsetYInches = 0.4
+        data.blurb = "New copy"
+        data.authorName = "Someone Else"
+
+        XCTAssertEqual(
+            FrontImageFitter.Request(data: data, relativeTo: nil), original,
+            "Editing copy must not ask the fitter to re-read images")
+    }
+
+    func testTheFitRequestChangesWithThePanel() throws {
+        var data = CoverData()
+        data.bindingType = .pb
+        data.frontCoverImage = "cover/assets/base.png"
+        let original = try XCTUnwrap(FrontImageFitter.Request(data: data, relativeTo: nil))
+
+        data.trimSize = .fiveX8
+        XCTAssertNotEqual(FrontImageFitter.Request(data: data, relativeTo: nil), original)
+
+        data.trimSize = .sixX9
+        data.frontImageFit = .stretch
+        XCTAssertNotEqual(FrontImageFitter.Request(data: data, relativeTo: nil), original)
+    }
+
+    func testTheFitRequestIsNilWithoutAFrontImage() {
+        var data = CoverData()
+        data.bindingType = .pb
+
+        XCTAssertNil(FrontImageFitter.Request(data: data, relativeTo: nil))
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────
 
     private func makeSourceImage(width: Int, height: Int, in directory: URL? = nil) throws -> URL {

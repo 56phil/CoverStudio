@@ -7,54 +7,13 @@ struct ProjectManager {
         UTType(filenameExtension: "md") ?? .plainText
     ]
 
-    static func load(from url: URL, bindingOverride: BindingType? = nil) throws -> CoverData {
+    /// Reads a cover file. Never writes: an older `schema_version` is upgraded by the
+    /// next explicit save, so `validate`, `inspect`, and `render` cannot rewrite the
+    /// project behind the user's back.
+    static func load(from url: URL) throws -> CoverData {
         let contents = try String(contentsOf: url, encoding: .utf8)
-        var yamlString = try yamlPayload(from: contents)
-        // The binding-specific fields are resolved *during decode*, from the
-        // file's `binding_type`. Setting `data.bindingType` afterwards changes
-        // the binding but leaves those fields holding the other binding's
-        // values — a `--bind pb` render of an `hc` project drew the hardcover's
-        // bio offsets, which is how three paperback previews came out with the
-        // bio over the epigraph while the exported covers were clean. Forcing
-        // the key before decoding makes the override mean what it says.
-        if let bindingOverride {
-            yamlString = yamlForcingBinding(yamlString, to: bindingOverride)
-        }
-        let decoder = YAMLDecoder()
-        let data = try decoder.decode(CoverData.self, from: yamlString)
-        if bindingOverride == nil { migrateIfNeeded(data, to: url) }
-        return data
-    }
-
-    /// The same YAML with `binding_type` set to `binding`, added when absent.
-    private static func yamlForcingBinding(_ yaml: String, to binding: BindingType) -> String {
-        var lines = yaml.components(separatedBy: "\n")
-        let value = "binding_type: \(binding.rawValue)"
-        if let i = lines.firstIndex(where: { $0.hasPrefix("binding_type:") }) {
-            lines[i] = value
-        } else {
-            lines.insert(value, at: 0)
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    /// Silently rewrite the file when it was loaded from an older schema version.
-    private static func migrateIfNeeded(_ data: CoverData, to url: URL) {
-        guard data.schemaVersion == currentSchemaVersion else { return }
-        // Re-read the raw file to check whether the on-disk schema is outdated.
-        let contents = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        let yaml = (try? yamlPayload(from: contents)) ?? ""
-        let versionLine = yaml.components(separatedBy: "\n").first {
-            $0.hasPrefix("schema_version:")
-        }
-        let parsed = versionLine.flatMap {
-            Int(
-                $0.replacingOccurrences(of: "schema_version:", with: "").trimmingCharacters(
-                    in: .whitespaces))
-        }
-        let onDiskVersion = parsed ?? 1
-        guard onDiskVersion < currentSchemaVersion else { return }
-        try? save(data, to: url)
+        let yamlString = try yamlPayload(from: contents)
+        return try YAMLDecoder().decode(CoverData.self, from: yamlString)
     }
 
     static func save(_ data: CoverData, to url: URL) throws {

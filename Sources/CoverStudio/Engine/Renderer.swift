@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import CoreImage
+import ImageIO
 
 struct CoverRenderer {
 
@@ -56,6 +57,11 @@ struct CoverRenderer {
 
  let diagnostics = Diagnostics()
 
+ /// Source images decoded for this render. The spine-colour sample and the front art
+ /// used to decode the same file twice; a renderer is built per render, so the cache
+ /// lives and dies with it.
+ let images = ImageSourceCache()
+
  private static let fallbackSpineColor = NSColor(
   red: 18 / 255, green: 43 / 255, blue: 34 / 255, alpha: 1)
 
@@ -67,10 +73,35 @@ struct CoverRenderer {
 
  // ── Spine Color Derivation ──────────────────────
 
+ /// Decoded source images for one render, keyed by resolved path.
+ final class ImageSourceCache: @unchecked Sendable {
+  private let lock = NSLock()
+  private var images: [String: CGImage?] = [:]
+
+  func image(atPath path: String) -> CGImage? {
+   lock.lock()
+   if let cached = images[path] {
+    lock.unlock()
+    return cached
+   }
+   lock.unlock()
+
+   let decoded: CGImage?
+   if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) {
+    decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
+   } else {
+    decoded = nil
+   }
+
+   lock.lock()
+   images[path] = decoded
+   lock.unlock()
+   return decoded
+  }
+ }
+
  func deriveSpineColor(from imagePath: String) -> NSColor {
-  guard let image = NSImage(contentsOfFile: imagePath),
-   let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-  else {
+  guard let cgImage = images.image(atPath: imagePath) else {
    return Self.fallbackSpineColor
   }
   let thumbSize = 40
@@ -221,12 +252,14 @@ struct CoverRenderer {
      fontName: "Arial"),
     nil)
    let color = NSColor(hex: data.colorBody)
-   let quotePillowY =
+   let quoteText = "\u{201C}\(quote)\u{201D}"
+   let quotePillowAnchor =
     blurbPillowBottom + CGFloat(CoverGeometry.px(CoverLayoutDefaults.backQuoteGapInches)) + CGFloat(
      data.quoteOffsetYInches) * CGFloat(geometry.dpi)
    _ = drawCenteredText(
-    ctx: ctx, text: "\u{201C}\(quote)\u{201D}", font: font, color: color, centerX: qcx,
-    y: cgYf(quotePillowY), shadow: false)
+    ctx: ctx, text: quoteText, font: font, color: color, centerX: qcx,
+    pillowY: quotePillowAnchor - lineHeight(text: quoteText, font: font),
+    canvasHeight: CGFloat(geometry.totalHeight), shadow: false)
 
    let attr = data.quoteAttribution.trimmingCharacters(in: .whitespaces)
    if !attr.isEmpty {
@@ -234,12 +267,14 @@ struct CoverRenderer {
     let acolor = NSColor(hex: data.colorBody)
     let atext = attr.hasPrefix("-") ? attr : "- \(attr)"
     let ax = qcx + CGFloat(data.quoteAttributionOffsetXInches) * CGFloat(geometry.dpi)
-    let attributionPillowY =
-     quotePillowY + CGFloat(CoverGeometry.px(CoverLayoutDefaults.backQuoteAttributionGapInches))
+    let attributionPillowAnchor =
+     quotePillowAnchor
+     + CGFloat(CoverGeometry.px(CoverLayoutDefaults.backQuoteAttributionGapInches))
      + CGFloat(data.quoteAttributionOffsetYInches) * CGFloat(geometry.dpi)
     _ = drawCenteredText(
-     ctx: ctx, text: atext, font: afont, color: acolor, centerX: ax, y: cgYf(attributionPillowY),
-     shadow: false)
+     ctx: ctx, text: atext, font: afont, color: acolor, centerX: ax,
+     pillowY: attributionPillowAnchor - lineHeight(text: atext, font: afont),
+     canvasHeight: CGFloat(geometry.totalHeight), shadow: false)
    }
   }
 
@@ -247,11 +282,17 @@ struct CoverRenderer {
   let photoSize = CGFloat(CoverGeometry.px(data.authorPhotoScaleInches))
   let photoGap: CGFloat = 72
   let photoPath = data.authorPhoto.trimmingCharacters(in: .whitespaces)
+  // Load first: the bio must only give up room to a photo that will actually draw.
+  // A stale path or a zero scale used to shrink the bio for an empty slot.
+  let photo: NSImage? =
+   photoPath.isEmpty || photoSize <= 0
+   ? nil
+   : NSImage(contentsOfFile: resolvedAssetPath(photoPath))
   let photoPillowY =
    CGFloat(g.backBarcodeZoneBottom) - photoSize + CGFloat(data.authorPhotoOffsetYInches)
    * CGFloat(geometry.dpi)
 
-  if !photoPath.isEmpty, let photo = NSImage(contentsOfFile: resolvedAssetPath(photoPath)) {
+  if let photo {
    let ppx = safeX + CGFloat(data.authorPhotoOffsetXInches) * CGFloat(geometry.dpi)
    let photoCGY = cgYf(photoPillowY)
    let rect = CGRect(x: ppx, y: photoCGY, width: photoSize, height: photoSize)
@@ -305,7 +346,7 @@ struct CoverRenderer {
    // maxYPillow = trimBottom - safe (unless photo blocks it)
    let bioBasePillow = CGFloat(g.trimBottom - g.safe)
    let bioMaxPillow =
-    photoPath.isEmpty
+    photo == nil
     ? bioBasePillow
     : photoPillowY - photoGap
    let bioMaxWidth =
@@ -355,13 +396,20 @@ struct CoverRenderer {
     data.resolvedTitleCenterX()
     ? centerX
     : centerX + CGFloat(data.resolvedOffsetX()) * CGFloat(geometry.dpi)
-   let tyPillow =
+   let titleHeight = lineHeight(text: titleText, font: font)
+   let titleAnchor =
     data.resolvedTitleCenterY()
     ? centerPillowY
     : CGFloat(g.trimTop) + CGFloat(CoverGeometry.px(CoverLayoutDefaults.frontTitleTopInches))
      + CGFloat(data.resolvedOffsetY()) * CGFloat(geometry.dpi)
+   // Bottom-anchored, which is how every approved cover in the corpus was composed:
+   // `frontTitleTopInches` marks the bottom of the line box. The clamp is the one
+   // change from that behavior — a title big enough to cross the trim line is pushed
+   // inside instead of being cut by the panel clip.
+   let titlePillowTop = max(titleAnchor - titleHeight, CGFloat(g.trimTop))
    _ = drawCenteredText(
-    ctx: ctx, text: titleText, font: font, color: gold, centerX: tx, y: cgYf(tyPillow), shadow: true
+    ctx: ctx, text: titleText, font: font, color: gold, centerX: tx, pillowY: titlePillowTop,
+    canvasHeight: CGFloat(geometry.totalHeight), shadow: true
    )
 
    // Subtitle — below title
@@ -379,13 +427,15 @@ struct CoverRenderer {
      data.resolvedSubtitleCenterX()
      ? centerX
      : centerX + CGFloat(data.resolvedSubtitleOffsetX()) * CGFloat(geometry.dpi)
-    let syPillow =
+    let subtitleHeight = lineHeight(text: subtitle, font: sfont)
+    let subtitleAnchor =
      data.resolvedSubtitleCenterY()
      ? centerPillowY
-     : tyPillow + CGFloat(CoverGeometry.px(CoverLayoutDefaults.frontSubtitleGapInches)) + CGFloat(
-      data.resolvedSubtitleOffsetY()) * CGFloat(geometry.dpi)
+     : titleAnchor + CGFloat(CoverGeometry.px(CoverLayoutDefaults.frontSubtitleGapInches))
+      + CGFloat(data.resolvedSubtitleOffsetY()) * CGFloat(geometry.dpi)
     _ = drawCenteredText(
-     ctx: ctx, text: subtitle, font: sfont, color: scolor, centerX: sx, y: cgYf(syPillow),
+     ctx: ctx, text: subtitle, font: sfont, color: scolor, centerX: sx,
+     pillowY: subtitleAnchor - subtitleHeight, canvasHeight: CGFloat(geometry.totalHeight),
      shadow: false)
    }
   }
@@ -403,13 +453,15 @@ struct CoverRenderer {
     data.resolvedAuthorCenterX()
     ? centerX
     : centerX + CGFloat(data.resolvedAuthorOffsetX()) * CGFloat(geometry.dpi)
-   let ayPillow =
+   let authorHeight = lineHeight(text: authorText, font: font)
+   let authorAnchor =
     data.resolvedAuthorCenterY()
     ? centerPillowY
     : CGFloat(g.trimBottom) - CGFloat(CoverGeometry.px(CoverLayoutDefaults.frontAuthorBottomInches))
      + CGFloat(data.resolvedAuthorOffsetY()) * CGFloat(geometry.dpi)
    _ = drawCenteredText(
-    ctx: ctx, text: authorText, font: font, color: gold, centerX: ax, y: cgYf(ayPillow),
+    ctx: ctx, text: authorText, font: font, color: gold, centerX: ax,
+    pillowY: authorAnchor - authorHeight, canvasHeight: CGFloat(geometry.totalHeight),
     shadow: false)
   }
   ctx.restoreGState()
@@ -417,10 +469,7 @@ struct CoverRenderer {
 
  private func drawFrontImage(ctx: CGContext, spineColor: NSColor) {
   let assetPath = resolvedAssetPath(data.frontCoverImage)
-  guard let imageData = try? Data(contentsOf: URL(fileURLWithPath: assetPath)),
-   let image = NSImage(data: imageData),
-   let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-  else { return }
+  guard let cg = images.image(atPath: assetPath) else { return }
 
   let g = geometry
   let imageRect = CGRect(
@@ -495,11 +544,19 @@ struct CoverRenderer {
    * CGFloat(geometry.dpi)
   let totalH = CGFloat(g.totalHeight)
   ctx.setFillColor(sc.cgColor)
-  ctx.fill(
-   CGRect(
-    x: CGFloat(g.spineLeft), y: 0,
-    width: min(CGFloat(g.totalWidth) - CGFloat(g.spineLeft), CGFloat(g.spineWidth) + ext),
-    height: totalH))
+  // The band reaches onto the front cover, which is to the right of the spine in LTR
+  // and to the left of it in RTL. Extending right unconditionally widened the back.
+  if data.readingDirection == .rtl {
+   let left = max(0, CGFloat(g.spineLeft) - ext)
+   ctx.fill(
+    CGRect(x: left, y: 0, width: CGFloat(g.spineRight) - left, height: totalH))
+  } else {
+   ctx.fill(
+    CGRect(
+     x: CGFloat(g.spineLeft), y: 0,
+     width: min(CGFloat(g.totalWidth) - CGFloat(g.spineLeft), CGFloat(g.spineWidth) + ext),
+     height: totalH))
+  }
   guard data.spineText else { return }
 
   let center =
@@ -508,29 +565,73 @@ struct CoverRenderer {
   let textColor = NSColor(hex: data.colorBody)
 
   let st = data.title.uppercased()
+  let sa = data.authorName.uppercased()
+  let titlePillow =
+   CGFloat(g.trimTop) + CGFloat(CoverGeometry.px(CoverLayoutDefaults.spineTitleTopInches))
+   + CGFloat(data.spineTitleOffsetYInches) * CGFloat(geometry.dpi)
+  let authorPillow =
+   CGFloat(g.trimBottom) - CGFloat(CoverGeometry.px(CoverLayoutDefaults.spineAuthorBottomInches))
+   + CGFloat(data.spineAuthorOffsetYInches) * CGFloat(geometry.dpi)
+  // The text is centred on its anchor, so each line may use half the distance to its
+  // neighbour and to the trim. Without a bound, a long title ran past the top edge of
+  // the cover and through the author line, cut only by the bitmap.
+  let gapPx = CGFloat(CoverGeometry.px(0.125))
+  // Spine copy reads down the book the way the pages turn; an RTL spine runs the
+  // other way, so the text is rotated the other way too.
+  let spineDegrees: CGFloat = data.readingDirection == .rtl ? 90 : -90
+  let titleNeighbour = sa.isEmpty ? CGFloat(g.trimBottom) : authorPillow
+  let authorNeighbour = st.isEmpty ? CGFloat(g.trimTop) : titlePillow
+  let titleMaxLength =
+   2 * max(0, min(titlePillow - CGFloat(g.trimTop), titleNeighbour - titlePillow) - gapPx)
+  let authorMaxLength =
+   2 * max(0, min(authorPillow - authorNeighbour, CGFloat(g.trimBottom) - authorPillow) - gapPx)
+
   if !st.isEmpty {
-   let font = CTFontCreateWithName(
-    (data.fontBold.isEmpty ? "Arial" : data.fontBold) as CFString, 42, nil)
-   let tyPillow =
-    CGFloat(g.trimTop) + CGFloat(CoverGeometry.px(CoverLayoutDefaults.spineTitleTopInches))
-    + CGFloat(data.spineTitleOffsetYInches) * CGFloat(geometry.dpi)
+   let fontName = data.fontBold.isEmpty ? "Arial" : data.fontBold
+   let size = fitSpineFontSize(
+    text: st, maxLength: titleMaxLength, maxSize: 42, minSize: 12, fontName: fontName)
+   let font = CTFontCreateWithName(fontName as CFString, size, nil)
+   reportSpineOverflow(text: st, font: font, maxLength: titleMaxLength, block: "spine title")
    drawRotatedText(
     ctx: ctx, text: st, font: font, color: textColor,
     centerX: center + CGFloat(data.spineTitleOffsetXInches) * CGFloat(geometry.dpi),
-    y: cgYf(tyPillow), degrees: -90)
+    y: cgYf(titlePillow), degrees: spineDegrees)
   }
-  let sa = data.authorName.uppercased()
   if !sa.isEmpty {
-   let font = CTFontCreateWithName(
-    (data.fontRegular.isEmpty ? "Arial" : data.fontRegular) as CFString, 28, nil)
-   let ayPillow =
-    CGFloat(g.trimBottom) - CGFloat(CoverGeometry.px(CoverLayoutDefaults.spineAuthorBottomInches))
-    + CGFloat(data.spineAuthorOffsetYInches) * CGFloat(geometry.dpi)
+   let fontName = data.fontRegular.isEmpty ? "Arial" : data.fontRegular
+   let size = fitSpineFontSize(
+    text: sa, maxLength: authorMaxLength, maxSize: 28, minSize: 10, fontName: fontName)
+   let font = CTFontCreateWithName(fontName as CFString, size, nil)
+   reportSpineOverflow(text: sa, font: font, maxLength: authorMaxLength, block: "spine author")
    drawRotatedText(
     ctx: ctx, text: sa, font: font, color: textColor,
     centerX: center + CGFloat(data.spineAuthorOffsetXInches) * CGFloat(geometry.dpi),
-    y: cgYf(ayPillow), degrees: -90)
+    y: cgYf(authorPillow), degrees: spineDegrees)
   }
+ }
+
+ /// Largest size at which `text` fits `maxLength` when drawn down the spine.
+ private func fitSpineFontSize(
+  text: String, maxLength: CGFloat, maxSize: Int, minSize: Int, fontName: String
+ ) -> CGFloat {
+  guard maxLength > 0 else { return CGFloat(minSize) }
+  for size in stride(from: maxSize, through: minSize, by: -2) {
+   let font = CTFontCreateWithName(fontName as CFString, CGFloat(size), nil)
+   if attributedText(text, font: font, color: .black).size().width <= maxLength {
+    return CGFloat(size)
+   }
+  }
+  return CGFloat(minSize)
+ }
+
+ /// Spine copy that does not fit even at the smallest size is reported, the way the
+ /// back-cover blocks report being cut.
+ private func reportSpineOverflow(
+  text: String, font: CTFont, maxLength: CGFloat, block: String
+ ) {
+  let width = attributedText(text, font: font, color: .black).size().width
+  guard width > maxLength else { return }
+  diagnostics.recordClipped(block: block, rendered: width, available: maxLength)
  }
 
  // ── Guides ─────────────────────────────────────────
@@ -562,22 +663,38 @@ struct CoverRenderer {
 
  // ── Drawing Primitives ─────────────────────────────
 
+ /// Draws `text` centred on `centerX` with the top of its line box at `pillowY`,
+ /// a top-down coordinate. Callers that anchor a block from its bottom subtract
+ /// `lineHeight(text:font:)` to place it, which is how the corpus was composed.
+ ///
+ /// `canvasHeight` is the bitmap height, needed to flip the context so AppKit's
+ /// text drawing runs top-down like every layout value here.
  func drawCenteredText(
   ctx: CGContext, text: String, font: CTFont, color: NSColor,
-  centerX: CGFloat, y: CGFloat, shadow: Bool
+  centerX: CGFloat, pillowY: CGFloat, canvasHeight: CGFloat, shadow: Bool
  ) -> CGFloat {
   let attr = attributedText(text, font: font, color: color)
   let size = attr.size()
   let x = centerX - size.width / 2
+  ctx.saveGState()
+  ctx.translateBy(x: 0, y: canvasHeight)
+  ctx.scaleBy(x: 1, y: -1)
   NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+  NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
   if shadow {
    let shadowAttr = attributedText(text, font: font, color: .black.withAlphaComponent(0.45))
-   shadowAttr.draw(at: CGPoint(x: x + 5, y: y - 5))
+   shadowAttr.draw(at: CGPoint(x: x + 5, y: pillowY + 5))
   }
-  attr.draw(at: CGPoint(x: x, y: y))
+  attr.draw(at: CGPoint(x: x, y: pillowY))
   NSGraphicsContext.restoreGraphicsState()
-  return y + size.height
+  ctx.restoreGState()
+  return pillowY + size.height
+ }
+
+ /// The height of one line of `text` in `font`: the box `drawCenteredText` anchors,
+ /// and what a block-relative anchor has to subtract to keep a fixed visual gap.
+ func lineHeight(text: String, font: CTFont) -> CGFloat {
+  attributedText(text, font: font, color: .black).size().height
  }
 
  private func drawRotatedText(
@@ -665,7 +782,9 @@ struct CoverRenderer {
    options: [.usesLineFragmentOrigin, .usesFontLeading]
   ).integral.height
 
-  if requiredHeight > availableHeight, availableHeight > 0 {
+  // Report even when there is no room at all. A block with zero available height was
+  // dropped silently, which is the case the report exists to catch.
+  if requiredHeight > 0, requiredHeight > availableHeight {
    diagnostics.recordClipped(
     block: blockName ?? "back-cover text",
     rendered: requiredHeight,
@@ -698,6 +817,12 @@ struct CoverRenderer {
 
  func renderFrontCrop() -> CGImage? {
   guard let full = renderFullCover(includeGuides: false) else { return nil }
+  return renderFrontCrop(of: full)
+ }
+
+ /// The front crop of an already-rendered wrap. Rendering the whole cover once and
+ /// cropping from it is what keeps an export to a single render pass.
+ func renderFrontCrop(of full: CGImage) -> CGImage? {
   let g = geometry
   let cropX: CGFloat
   let cropWidth: CGFloat
@@ -714,6 +839,9 @@ struct CoverRenderer {
    cropWidth = CGFloat(g.frontWidth)
   }
   let frontHeight = CGFloat(g.trimBottom - g.trimTop)
+  // `CGImage.cropping` measures y from the top of the bitmap, and so does the
+  // pillow-space `trimTop`: no conversion belongs here. Both layouts are also
+  // vertically symmetric, so a sign error would not show until one stopped being.
   let cropRect = CGRect(
    x: cropX,
    y: CGFloat(g.trimTop),
@@ -736,6 +864,11 @@ struct CoverRenderer {
  /// shows the trimmed face or nothing.
  func renderEbookCover() -> CGImage? {
   guard let full = renderFullCover(includeGuides: false) else { return nil }
+  return renderEbookCover(of: full)
+ }
+
+ /// The ebook cover built from an already-rendered wrap.
+ func renderEbookCover(of full: CGImage) -> CGImage? {
   let g = geometry
   let rect = CGRect(
    x: CGFloat(g.effectiveFrontLeft), y: CGFloat(g.trimTop),
