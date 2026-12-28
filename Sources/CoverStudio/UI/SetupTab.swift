@@ -82,6 +82,19 @@ struct SetupTab: View {
   }
  }
 
+ private func recomputeTemplate() {
+  let alert = NSAlert()
+  alert.messageText = "Replace the hardcover template?"
+  alert.informativeText =
+   "All seven values become KDP estimates for \(data.resolvedPageCount()) pages. Values from your printer's calculator will be overwritten."
+  alert.addButton(withTitle: "Replace")
+  alert.addButton(withTitle: "Cancel")
+  guard alert.runModal() == .alertFirstButtonReturn else { return }
+  var updated = data
+  updated.recomputeHardcoverTemplate()
+  data = updated
+ }
+
  var body: some View {
   Form {
    // ── Project Root ──
@@ -181,6 +194,10 @@ struct SetupTab: View {
       destination: URL(string: "https://kdp.amazon.com/en_US/cover-calculator")!
      )
      .font(.caption)
+     Button("Recompute from Page Count") { recomputeTemplate() }
+      .help(
+       "Replace all seven values with KDP's estimates for the current trim, paper and page count."
+      )
 
      TemplateField(
       "Full cover width",

@@ -7,6 +7,8 @@ text, the spine, the back-cover copy, and the exports a printer or store expects
 
 - **⌘O** opens a cover file. Choose the book folder, its `cover` folder, or `cover.md`
   itself.
+- **File ▸ Open Recent** lists the covers you have opened, newest first; a file that has
+  been deleted is dropped from the list when it is opened, and *Clear Menu* empties it.
 - **Load…** in the preview toolbar opens another file. **Reload** re-reads the file
   from disk and renders again, so regenerated art shows up even when `cover.md` did not
   change.
@@ -55,7 +57,9 @@ Binding, interior, paper, trim, page count, units, and the hardcover template.
   matches the book that was built rather than a remembered number.
 - **Hardcover template.** Exact values from your printer's cover calculator. When the
   fields are empty the KDP estimates are filled in so the cover can be previewed — verify
-  them with the calculator before submitting.
+  them with the calculator before submitting. After the page count changes, *Recompute
+  from Page Count* re-cuts all seven for the new count; it replaces the calculator's
+  values, so ask before using it on a measured template.
 
 ### Front
 
@@ -98,8 +102,8 @@ window shows the counts.
   does not offer, an incomplete hardcover template, a custom trim that is not positive, or
   fewer than 24 pages.
 - **Warnings**: a font that does not resolve, a scale that is zero or negative, a font
-  size under 6 pt, an empty blurb, an author photo that does not exist, or a spine width
-  that disagrees with the page count.
+  size under 6 pt, an empty blurb, an author photo that does not exist, an image too
+  small for the size it prints at, or a spine width that disagrees with the page count.
 
 Copy that had to be clipped is reported when the cover renders, not by `validate`,
 because it depends on the drawn text: the status line shows a clipped count, and

@@ -1,5 +1,8 @@
 import AppKit
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import CoverStudio
@@ -275,7 +278,71 @@ final class ValidationTests: XCTestCase {
         XCTAssertFalse(Validation.validate(CoverData()).contains { $0.field.hasPrefix("font_") })
     }
 
+    // MARK: - Print resolution
+
+    func testSmallFrontArtIsReported() throws {
+        let art = try writePNG(width: 900, height: 1200)
+        var data = CoverData()
+        data.bindingType = .pb
+        data.frontCoverImage = art.path
+        data.blurb = "A blurb."
+
+        XCTAssertTrue(
+            Validation.validate(data).contains {
+                $0.field == "front_cover_image" && $0.severity == .warning
+            },
+            "900 px across a 6 in panel is about 150 DPI, not a print-ready cover")
+    }
+
+    func testPrintSizedFrontArtIsNotReported() throws {
+        let art = try writePNG(width: 1850, height: 2800)
+        var data = CoverData()
+        data.bindingType = .pb
+        data.frontCoverImage = art.path
+        data.blurb = "A blurb."
+
+        XCTAssertFalse(
+            Validation.validate(data).contains {
+                $0.field == "front_cover_image" && $0.severity == .warning
+            })
+    }
+
+    func testSmallAuthorPhotoIsReported() throws {
+        let photo = try writePNG(width: 200, height: 200)
+        var data = CoverData()
+        data.bindingType = .pb
+        data.authorPhoto = photo.path
+
+        XCTAssertTrue(
+            Validation.validate(data).contains {
+                $0.field == "author_photo" && $0.severity == .warning
+            })
+    }
+
     // MARK: - Helpers
+
+    private func writePNG(width: Int, height: Int) throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ValidationTests-\(UUID().uuidString)", isDirectory: true)
+        temporaryRoots.append(root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appendingPathComponent("art.png")
+
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try XCTUnwrap(context.makeImage())
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return url
+    }
 
     private func makeCoverProjectWithImage() throws -> (coverURL: URL, imageURL: URL) {
         let root = FileManager.default.temporaryDirectory

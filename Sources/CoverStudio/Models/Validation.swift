@@ -125,6 +125,8 @@ struct Validation {
             }
         }
 
+        issues.append(contentsOf: resolutionIssues(for: data, sourceURL: sourceURL))
+
         // Colors
         for (key, color, label) in [
             ("color_title", data.colorTitle, "Front text color"),
@@ -244,6 +246,68 @@ struct Validation {
     }
 
     private static let hexColorRegex = try! NSRegularExpression(pattern: "^#?[0-9a-fA-F]{6}$")
+
+    /// Below this, art prints soft; 300 is the target, with room for the bleed.
+    private static let minimumPrintDPI = 250.0
+
+    /// Warn when an image is too small for the size it is printed at.
+    ///
+    /// A path that exists is not enough: a 900 px image across a 6 in panel prints at
+    /// about 150 DPI, and nothing else in the tool would say so.
+    private static func resolutionIssues(
+        for data: CoverData, sourceURL: URL?
+    ) -> [Issue] {
+        guard let geometry = try? computeGeometry(from: data) else { return [] }
+        var issues: [Issue] = []
+
+        if !data.frontCoverImage.isEmpty,
+            let size = imageSize(data.frontCoverImage, sourceURL)
+        {
+            let panelWidth = Double(geometry.frontImageWidth) / Double(geometry.dpi)
+            let panelHeight = Double(geometry.totalHeight) / Double(geometry.dpi)
+            let dpi = min(Double(size.width) / panelWidth, Double(size.height) / panelHeight)
+            if dpi < minimumPrintDPI {
+                let neededWidth = Int((panelWidth * 300).rounded())
+                let neededHeight = Int((panelHeight * 300).rounded())
+                issues.append(
+                    Issue(
+                        severity: .warning, field: "front_cover_image",
+                        message:
+                            "Front art is \(size.width) × \(size.height) px, about \(Int(dpi)) DPI across the \(format(panelWidth)) × \(format(panelHeight)) in panel. Use at least \(neededWidth) × \(neededHeight) px for 300 DPI."
+                    ))
+            }
+        }
+
+        if !data.authorPhoto.isEmpty, data.authorPhotoScaleInches > 0,
+            let size = imageSize(data.authorPhoto, sourceURL)
+        {
+            let required = data.authorPhotoScaleInches * 300
+            let shortest = Double(min(size.width, size.height))
+            if shortest < required * (minimumPrintDPI / 300) {
+                let needed = Int(required.rounded())
+                issues.append(
+                    Issue(
+                        severity: .warning, field: "author_photo",
+                        message:
+                            "Author photo is \(size.width) × \(size.height) px for a \(format(data.authorPhotoScaleInches)) in photo. Use at least \(needed) × \(needed) px for 300 DPI."
+                    ))
+            }
+        }
+
+        return issues
+    }
+
+    private static func imageSize(
+        _ path: String, _ sourceURL: URL?
+    ) -> (width: Int, height: Int)? {
+        let resolved = ProjectManager.resolveImagePath(path, relativeTo: sourceURL)
+        guard let size = FrontImageFitter.pixelSize(atPath: resolved), size.width > 0,
+            size.height > 0
+        else {
+            return nil
+        }
+        return size
+    }
 
     private static func format(_ inches: Double) -> String {
         String(format: "%.3f", inches)

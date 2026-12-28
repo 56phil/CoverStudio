@@ -428,6 +428,29 @@ final class CLITests: XCTestCase {
             CLIExit.failure)
     }
 
+    func testRecomputeTemplateFollowsTheNewPageCount() throws {
+        // The fixture carries a template spine cut for 173 pages; measuring a 300-page
+        // interior should leave it alone until the run says to re-cut it.
+        let project = try makeProject(extra: "template_spine_width: 0.5786")
+        let pdf = temporaryDirectory!.appendingPathComponent("interior.pdf")
+        try writePDF(pages: 300, to: pdf)
+
+        let stale = capturingStdout {
+            CLI.main(arguments: ["inspect", project.path, "--bind", "hc", "--pages-from", pdf.path])
+        }
+        XCTAssertEqual(stale.code, CLIExit.ok)
+        XCTAssertTrue(stale.output.contains("spine_inches: 0.5786"), stale.output)
+
+        let fresh = capturingStdout {
+            CLI.main(arguments: [
+                "inspect", project.path, "--bind", "hc", "--pages-from", pdf.path,
+                "--recompute-template",
+            ])
+        }
+        XCTAssertEqual(fresh.code, CLIExit.ok)
+        XCTAssertTrue(fresh.output.contains("spine_inches: 0.8646"), fresh.output)
+    }
+
     func testRenderDoesNotModifyTheProjectFile() throws {
         // The CLI must be safe to run in CI and from a hook: it may not rewrite
         // the author's cover.md as a side effect of rendering.
@@ -627,7 +650,8 @@ final class CLITests: XCTestCase {
         blurb: String = "A short blurb for the fixture.",
         trim: String = "fiveX8",
         schemaVersion: Int = 2,
-        paper: String = "white"
+        paper: String = "white",
+        extra: String = ""
     ) throws -> URL {
         let root = temporaryDirectory!.appendingPathComponent(
             "book-\(UUID().uuidString)", isDirectory: true)
@@ -651,6 +675,7 @@ final class CLITests: XCTestCase {
             title: Test Title
             author_name: Test Author
             blurb: \(blurb)
+            \(extra)
             ---
 
             """

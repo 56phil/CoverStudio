@@ -357,6 +357,27 @@ final class GeometryTests: XCTestCase {
     XCTAssertEqual(data.resolvedPageCount(), 150)
   }
 
+  func testRecomputingTheTemplateFollowsThePageCount() throws {
+    var data = CoverData()
+    data.bindingType = .hc
+    data.hcPageCount = 200
+    data.materializeHardcoverTemplate()
+    let spineFor200 = try XCTUnwrap(data.templateSpineWidth)
+
+    // Materializing never overwrites: a printer's template has to survive a page edit.
+    data.hcPageCount = 300
+    data.materializeHardcoverTemplate()
+    XCTAssertEqual(data.templateSpineWidth, spineFor200)
+
+    // Recomputing is the explicit "the page count changed, cut it again" action.
+    data.recomputeHardcoverTemplate()
+    XCTAssertEqual(
+      try XCTUnwrap(data.templateSpineWidth),
+      data.hardcoverDefaults.spineWidth(
+        for: 300, interior: data.interiorType, paper: data.paperType),
+      accuracy: 0.0001)
+  }
+
   // MARK: - Error cases
 
   func testGeometryThrowsForZeroCustomTrimWidth() {

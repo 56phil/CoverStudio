@@ -47,6 +47,8 @@ enum CLI {
       --bind <pb|hc>        Override binding_type for this run only.
       --pages-from <pdf>    Read the page count from the interior PDF and use it
                             for the spine.
+      --recompute-template  Re-cut the hardcover template from the page count,
+                            overwriting the printer's values.
       --json                Emit machine-readable JSON on stdout.
       -h, --help            Show this help.
       -V, --version         Show the version.
@@ -124,13 +126,15 @@ enum CLI {
   /// Options each command declares. A misspelled option that is silently ignored is
   /// exactly the kind a build script notices only when its output is wrong.
   private static let renderOptions: Set<String> = [
-    "cover", "bind", "pages-from", "out-pdf", "out-png", "out-front", "out-kindle",
-    "front-format", "front-quality", "dpi", "no-fit", "guides", "force", "json",
+    "cover", "bind", "pages-from", "recompute-template", "out-pdf", "out-png", "out-front",
+    "out-kindle", "front-format", "front-quality", "dpi", "no-fit", "guides", "force", "json",
   ]
   private static let validateOptions: Set<String> = [
-    "cover", "bind", "pages-from", "strict", "json",
+    "cover", "bind", "pages-from", "recompute-template", "strict", "json",
   ]
-  private static let inspectOptions: Set<String> = ["cover", "bind", "pages-from", "json"]
+  private static let inspectOptions: Set<String> = [
+    "cover", "bind", "pages-from", "recompute-template", "json",
+  ]
 
   /// Binding and page-count overrides shared by the three commands, followed by the
   /// hardcover template fill that every path needs.
@@ -152,9 +156,14 @@ enum CLI {
     if let pagesPath = parsed.value("pages-from") {
       data.applyPageCount(try PDFPageCount.count(atPath: pagesPath))
     }
-    // A hardcover cover without the printer's template still needs geometry. This
-    // fills the same KDP estimates the editor's template fields display.
-    data.materializeHardcoverTemplate()
+    if parsed.flag("recompute-template") {
+      // The page count just changed, so the spine is the one the old count produced.
+      data.recomputeHardcoverTemplate()
+    } else {
+      // A hardcover cover without the printer's template still needs geometry. This
+      // fills the same KDP estimates the editor's template fields display.
+      data.materializeHardcoverTemplate()
+    }
     return nil
   }
 
@@ -533,7 +542,7 @@ struct Parsed {
 
   /// Flags that never take a value.
   private static let booleanFlags: Set<String> = [
-    "json", "strict", "guides", "no-fit", "force", "help",
+    "json", "strict", "guides", "no-fit", "force", "help", "recompute-template",
   ]
 
   init?(_ arguments: [String], allowed: Set<String>? = nil) {

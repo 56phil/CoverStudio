@@ -3,11 +3,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The File-menu actions a window offers. The commands resolve these from the
-/// focused window, so Open and New go through the same code as the buttons inside
-/// the window: saved state, undo history, and the remembered cover file all reset.
+/// focused window, so Open, Open Recent and New go through the same code as the
+/// buttons inside the window: saved state, undo history, and the remembered cover
+/// file all reset.
 struct DocumentActions {
     let open: () -> Void
     let newFromTemplate: () -> Void
+    let openRecent: (String) -> Void
+    let clearRecent: () -> Void
+    /// Newest first; the File menu renders one item per entry.
+    let recentFiles: [String]
 }
 
 private struct DocumentActionsKey: FocusedValueKey {
@@ -47,6 +52,8 @@ struct ContentView: View {
     @State private var savedData: CoverData?
     /// True while an export runs in the background; the button is disabled meanwhile.
     @State private var isExporting = false
+    /// Covers opened before this launch, newest first, for File ▸ Open Recent.
+    @State private var recentPaths: [String] = []
 
     private var isDirty: Bool {
         guard let savedData else { return false }
@@ -110,6 +117,7 @@ struct ContentView: View {
             )
         }
         .onAppear {
+            recentPaths = RecentCoverFiles.load()
             setupUndoCoordinator()
             if let tab = InspectorTab(rawValue: savedSelectedTab) {
                 selectedTab = tab
@@ -128,7 +136,13 @@ struct ContentView: View {
         }
         .focusedSceneValue(
             \.documentActions,
-            DocumentActions(open: loadDocument, newFromTemplate: newDocument)
+            DocumentActions(
+                open: loadDocument,
+                newFromTemplate: newDocument,
+                openRecent: openRecent,
+                clearRecent: clearRecent,
+                recentFiles: recentPaths
+            )
         )
         .onChange(of: selectedTab) { _, tab in
             savedSelectedTab = tab.rawValue
@@ -359,8 +373,37 @@ struct ContentView: View {
         previewResetID = UUID()
         undoCoordinator.undoManager?.removeAllActions()
         persistCurrentCoverFile(url)
+        noteRecent(url)
         savedData = document.data
         NSApp.keyWindow?.isDocumentEdited = false
+    }
+
+    /// Remember a cover for File ▸ Open Recent, newest first.
+    private func noteRecent(_ url: URL) {
+        recentPaths = RecentCoverFiles.adding(url.path, to: recentPaths)
+        RecentCoverFiles.save(recentPaths)
+    }
+
+    private func openRecent(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            recentPaths.removeAll { $0 == path }
+            RecentCoverFiles.save(recentPaths)
+            showAlert(
+                title: "Cover not found",
+                message: "\(path) no longer exists. It has been removed from Open Recent.")
+            return
+        }
+        do {
+            try loadCoverFile(url)
+        } catch {
+            showAlert(title: "Could not open cover", message: error.localizedDescription)
+        }
+    }
+
+    private func clearRecent() {
+        recentPaths = []
+        RecentCoverFiles.save(recentPaths)
     }
 
     /// Start a fresh document. Mirrors `loadCoverFile`'s bookkeeping so a new file is

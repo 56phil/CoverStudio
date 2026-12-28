@@ -498,6 +498,27 @@ struct CoverData: Codable, Equatable {
         return HCDefaults(trimWidth: width, trimHeight: height)
     }
 
+    /// KDP's estimate for each hardcover template value at the current trim, paper and
+    /// page count.
+    private var hardcoverTemplateEstimates:
+        (
+            fullWidth: Double, fullHeight: Double, frontWidth: Double, frontHeight: Double,
+            spine: Double, hinge: Double, wrap: Double
+        )
+    {
+        let defaults = hardcoverDefaults
+        let pages = resolvedPageCount()
+        return (
+            defaults.fullWidth(for: pages, interior: interiorType, paper: paperType),
+            defaults.fullHeight,
+            defaults.frontWidth,
+            defaults.frontHeight,
+            defaults.spineWidth(for: pages, interior: interiorType, paper: paperType),
+            defaults.hingeWidth,
+            defaults.wrapWidth
+        )
+    }
+
     /// Fill every hardcover template value the printer's calculator would supply.
     ///
     /// The template fields show these estimates as placeholders, but nothing stored
@@ -506,21 +527,31 @@ struct CoverData: Codable, Equatable {
     /// values are filled: a value that came from the printer's template wins.
     mutating func materializeHardcoverTemplate() {
         guard bindingType == .hc else { return }
-        let defaults = hardcoverDefaults
-        let pages = resolvedPageCount()
-        if templateFullCoverWidth == nil {
-            templateFullCoverWidth = defaults.fullWidth(
-                for: pages, interior: interiorType, paper: paperType)
-        }
-        templateFullCoverHeight = templateFullCoverHeight ?? defaults.fullHeight
-        templateFrontCoverWidth = templateFrontCoverWidth ?? defaults.frontWidth
-        templateFrontCoverHeight = templateFrontCoverHeight ?? defaults.frontHeight
-        if templateSpineWidth == nil {
-            templateSpineWidth = defaults.spineWidth(
-                for: pages, interior: interiorType, paper: paperType)
-        }
-        templateHingeWidth = templateHingeWidth ?? defaults.hingeWidth
-        templateWrapWidth = templateWrapWidth ?? defaults.wrapWidth
+        let estimates = hardcoverTemplateEstimates
+        templateFullCoverWidth = templateFullCoverWidth ?? estimates.fullWidth
+        templateFullCoverHeight = templateFullCoverHeight ?? estimates.fullHeight
+        templateFrontCoverWidth = templateFrontCoverWidth ?? estimates.frontWidth
+        templateFrontCoverHeight = templateFrontCoverHeight ?? estimates.frontHeight
+        templateSpineWidth = templateSpineWidth ?? estimates.spine
+        templateHingeWidth = templateHingeWidth ?? estimates.hinge
+        templateWrapWidth = templateWrapWidth ?? estimates.wrap
+    }
+
+    /// Replace every template value with KDP's estimates.
+    ///
+    /// The spine is cut for a page count, so a project whose count came from the
+    /// typeset interior needs its template cut again. Unlike materializing, this
+    /// overwrites values a printer supplied, which is why it is an explicit action.
+    mutating func recomputeHardcoverTemplate() {
+        guard bindingType == .hc else { return }
+        let estimates = hardcoverTemplateEstimates
+        templateFullCoverWidth = estimates.fullWidth
+        templateFullCoverHeight = estimates.fullHeight
+        templateFrontCoverWidth = estimates.frontWidth
+        templateFrontCoverHeight = estimates.frontHeight
+        templateSpineWidth = estimates.spine
+        templateHingeWidth = estimates.hinge
+        templateWrapWidth = estimates.wrap
     }
 
     // ── Coding Keys — bridge snake_case (legacy Python) and camelCase (Swift) ──

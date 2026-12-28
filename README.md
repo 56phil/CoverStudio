@@ -25,6 +25,7 @@ CoverStudio is early software. It can already:
 - Use an installed font, or a font file kept beside the project.
 - Take the page count from the typeset interior PDF, from the Setup tab or the command line.
 - Ask before closing a window or quitting with unsaved edits.
+- Reopen a book from File ▸ Open Recent, since a shelf of books is the normal case.
 - Apply text edits when you leave the field, so undo steps once per edit instead of once per letter.
 - Check a cover before rendering: required art, hex colours, font names, the paper the interior offers, and the spine against the page count.
 - Report copy that had to be clipped, on the back cover and on the spine.
@@ -110,6 +111,7 @@ A project directory is enough: the tool finds `cover/cover.md` inside it. The
 | `--dpi <n>` | DPI recorded in PNG/JPEG output (default `300`). |
 | `--bind <pb\|hc>` | Override the binding for this run only (all commands). |
 | `--pages-from <pdf>` | Take the page count from the interior PDF, for the spine (all commands). |
+| `--recompute-template` | Re-cut the hardcover template from the page count, overwriting the printer's values (all commands). |
 | `--guides` | Draw trim and spine guides into the output. |
 | `--no-fit` | Skip the `<base>-fitted.png` cache beside the front art; it is only rewritten when the panel, fit mode, or source changes. |
 | `--force` | Render even when validation reports errors. |
@@ -163,6 +165,7 @@ Warnings:
 
 - A configured `font_title`, `font_bold`, `font_regular`, or `font_italic` does not resolve through `NSFont(name:)`. The renderer would substitute a system font, and the cover would change typeface.
 - A scale is zero or negative, a font size is under 6pt, the blurb is empty, or the author photo path does not exist.
+- The front art or the author photo is too small for the size it prints at — below 250 DPI, with the pixel size it needs shown in the message.
 - The spine width disagrees with the page count by more than 0.02in — the mistake that prints a wrap which does not fit the book.
 
 Clipping is reported when the cover renders, not by `validate`: it depends on the

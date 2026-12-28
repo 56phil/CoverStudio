@@ -66,6 +66,22 @@ private struct DocumentCommands: Commands {
             }
             .keyboardShortcut("o", modifiers: .command)
             .disabled(documentActions == nil)
+            Menu("Open Recent") {
+                if let actions = documentActions, !actions.recentFiles.isEmpty {
+                    ForEach(actions.recentFiles, id: \.self) { path in
+                        Button(displayName(for: path)) {
+                            actions.openRecent(path)
+                        }
+                    }
+                    Divider()
+                    Button("Clear Menu") {
+                        actions.clearRecent()
+                    }
+                } else {
+                    Text("No Recent Covers")
+                }
+            }
+            .disabled(documentActions == nil)
             Divider()
             Button("New from Template\u{2026}") {
                 documentActions?.newFromTemplate()
@@ -73,5 +89,11 @@ private struct DocumentCommands: Commands {
             .keyboardShortcut("n", modifiers: .command)
             .disabled(documentActions == nil)
         }
+    }
+
+    /// The book folder, which is what the reader recognises; the full path is in the
+    /// document title.
+    private func displayName(for path: String) -> String {
+        ProjectManager.projectRoot(for: URL(fileURLWithPath: path)).lastPathComponent
     }
 }
