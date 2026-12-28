@@ -340,6 +340,23 @@ final class GeometryTests: XCTestCase {
     XCTAssertNotEqual(data.trimSize, .fiveX8, "5×8 is not offered as a hardcover preset")
   }
 
+  func testPageCountAppliesToTheActiveBinding() {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.applyPageCount(173)
+
+    XCTAssertEqual(data.pbPageCount, 173)
+    XCTAssertEqual(data.pageCount, 173)
+    XCTAssertEqual(data.resolvedPageCount(), 173)
+
+    data.bindingType = .hc
+    data.applyPageCount(150)
+
+    XCTAssertEqual(data.hcPageCount, 150)
+    XCTAssertEqual(data.pbPageCount, 173, "the other binding keeps its own count")
+    XCTAssertEqual(data.resolvedPageCount(), 150)
+  }
+
   // MARK: - Error cases
 
   func testGeometryThrowsForZeroCustomTrimWidth() {

@@ -386,7 +386,10 @@ struct CoverRenderer {
   // Title — Pillow: y = trimTop + 0.72in + offsetY
   let titleText = data.title.uppercased()
   if !titleText.isEmpty {
-   let fontName = data.fontTitle.isEmpty ? "Arial Black" : data.fontTitle
+   let fontName =
+    FontResolver.postScriptName(
+     for: data.fontTitle.isEmpty ? "Arial Black" : data.fontTitle, relativeTo: sourceURL)
+    ?? "Arial Black"
    let scale = data.resolvedTitleScale()
    let fontSize = fitFontSize(
     text: titleText, maxWidth: maxW,
@@ -443,7 +446,9 @@ struct CoverRenderer {
   // Author — Pillow: y = trimBottom - 0.57in + offsetY
   let authorText = data.authorName.uppercased()
   if !authorText.isEmpty {
-   let fontName = data.fontBold.isEmpty ? "Arial" : data.fontBold
+   let fontName =
+    FontResolver.postScriptName(
+     for: data.fontBold.isEmpty ? "Arial" : data.fontBold, relativeTo: sourceURL) ?? "Arial"
    let scale = data.resolvedAuthorScale()
    let fontSize = fitFontSize(
     text: authorText, maxWidth: maxW,
@@ -587,7 +592,9 @@ struct CoverRenderer {
    2 * max(0, min(authorPillow - authorNeighbour, CGFloat(g.trimBottom) - authorPillow) - gapPx)
 
   if !st.isEmpty {
-   let fontName = data.fontBold.isEmpty ? "Arial" : data.fontBold
+   let fontName =
+    FontResolver.postScriptName(
+     for: data.fontBold.isEmpty ? "Arial" : data.fontBold, relativeTo: sourceURL) ?? "Arial"
    let size = fitSpineFontSize(
     text: st, maxLength: titleMaxLength, maxSize: 42, minSize: 12, fontName: fontName)
    let font = CTFontCreateWithName(fontName as CFString, size, nil)
@@ -598,7 +605,10 @@ struct CoverRenderer {
     y: cgYf(titlePillow), degrees: spineDegrees)
   }
   if !sa.isEmpty {
-   let fontName = data.fontRegular.isEmpty ? "Arial" : data.fontRegular
+   let fontName =
+    FontResolver.postScriptName(
+     for: data.fontRegular.isEmpty ? "Arial" : data.fontRegular, relativeTo: sourceURL)
+    ?? "Arial"
    let size = fitSpineFontSize(
     text: sa, maxLength: authorMaxLength, maxSize: 28, minSize: 10, fontName: fontName)
    let font = CTFontCreateWithName(fontName as CFString, size, nil)

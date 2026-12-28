@@ -594,6 +594,31 @@ final class ProjectManagerTests: XCTestCase {
     XCTAssertEqual(data.hcFrontTitleOffsetYInches, 0.25, accuracy: 0.0001)
   }
 
+  func testSavingPreservesKeysTheModelDoesNotKnow() throws {
+    // Other tools write keys this version does not read; the help and README promise
+    // they survive a save. `fd` carries several.
+    let coverURL = try makeCoverFile(
+      contents: """
+        ---
+        schema_version: 2
+        binding_type: pb
+        title: Kept
+        kdp_spine_width: 0.6056
+        spine_text_color: '#F2EDD8'
+        front_gradient_top_alpha: 0.5
+        ---
+        """)
+
+    var data = try ProjectManager.load(from: coverURL)
+    data.title = "Edited"
+    try ProjectManager.save(data, to: coverURL)
+
+    let saved = try savedFrontmatterMap(from: coverURL)
+    XCTAssertEqual(try numericValue(saved, "kdp_spine_width"), 0.6056, accuracy: 0.0001)
+    XCTAssertEqual(try numericValue(saved, "front_gradient_top_alpha"), 0.5, accuracy: 0.0001)
+    XCTAssertEqual(saved["spine_text_color"] as? String, "#F2EDD8")
+  }
+
   func testResetDefaultLocationsRestoresAllLayoutOffsetsAndSizes() {
     var data = CoverData()
     data.frontCoverImageOffsetXInches = 0.12

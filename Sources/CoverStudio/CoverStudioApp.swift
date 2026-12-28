@@ -5,6 +5,8 @@ import SwiftUI
 struct CoverStudioApp: App {
     @State private var document = CoverStudioDocument()
     @State private var fileURL: URL?
+    /// Backs the quit path: ⌘Q consults each window's unsaved-changes guard.
+    @NSApplicationDelegateAdaptor(CoverStudioAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup("Cover Studio") {

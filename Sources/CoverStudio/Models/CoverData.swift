@@ -463,6 +463,20 @@ struct CoverData: Codable, Equatable {
         platformPreset = enabled
     }
 
+    /// The interior's page count, applied to the shared field and the active binding.
+    ///
+    /// The spine is computed from the page count, so this is what lets the count come
+    /// from the typeset PDF instead of being transcribed by hand.
+    mutating func applyPageCount(_ count: Int) {
+        let pages = max(count, 0)
+        pageCount = pages
+        if bindingType == .hc {
+            hcPageCount = pages
+        } else {
+            pbPageCount = pages
+        }
+    }
+
     /// Move `paperType` to an option this interior supports.
     ///
     /// Switching Interior to Standard Color while Cream was selected left a paper

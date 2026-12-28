@@ -392,6 +392,42 @@ final class CLITests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
     }
 
+    func testValidateCanCheckTheOtherBinding() throws {
+        // Groundwood is offered for a paperback and not for a hardcover, so the same
+        // file passes as pb and fails as hc.
+        let project = try makeProject(paper: "groundwood")
+
+        XCTAssertEqual(CLI.main(arguments: ["validate", project.path]), CLIExit.ok)
+        XCTAssertEqual(
+            CLI.main(arguments: ["validate", project.path, "--bind", "hc"]),
+            CLIExit.invalidCover)
+    }
+
+    func testPagesFromReadsTheInteriorPDF() throws {
+        // The spine is computed from the page count, so a script should be able to take
+        // it from the typeset interior rather than transcribing it.
+        let project = try makeProject()
+        let pdf = temporaryDirectory!.appendingPathComponent("interior.pdf")
+        try writePDF(pages: 30, to: pdf)
+
+        let result = capturingStdout {
+            CLI.main(arguments: ["inspect", project.path, "--pages-from", pdf.path])
+        }
+
+        XCTAssertEqual(result.code, CLIExit.ok)
+        XCTAssertTrue(result.output.contains("pages: 30"), result.output)
+    }
+
+    func testAnUnreadablePagesFileIsAFailure() throws {
+        let project = try makeProject()
+        XCTAssertEqual(
+            CLI.main(arguments: [
+                "inspect", project.path, "--pages-from",
+                "/tmp/missing-\(UUID().uuidString).pdf",
+            ]),
+            CLIExit.failure)
+    }
+
     func testRenderDoesNotModifyTheProjectFile() throws {
         // The CLI must be safe to run in CI and from a hook: it may not rewrite
         // the author's cover.md as a side effect of rendering.
@@ -590,7 +626,8 @@ final class CLITests: XCTestCase {
         frontCoverImage: String = "cover/assets/base.png",
         blurb: String = "A short blurb for the fixture.",
         trim: String = "fiveX8",
-        schemaVersion: Int = 2
+        schemaVersion: Int = 2,
+        paper: String = "white"
     ) throws -> URL {
         let root = temporaryDirectory!.appendingPathComponent(
             "book-\(UUID().uuidString)", isDirectory: true)
@@ -605,7 +642,7 @@ final class CLITests: XCTestCase {
             schema_version: \(schemaVersion)
             binding_type: pb
             interior_type: black_white
-            paper_type: white
+            paper_type: \(paper)
             trim_size: \(trim)
             pb_page_count: 173
             page_count: 173
@@ -636,6 +673,18 @@ final class CLITests: XCTestCase {
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try XCTUnwrap(context.makeImage())
         try CoverExporter.exportPNG(image: image, to: url)
+    }
+
+    /// A PDF with the given number of (blank) pages, standing in for a typeset interior.
+    private func writePDF(pages: Int, to url: URL) throws {
+        var box = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let consumer = try XCTUnwrap(CGDataConsumer(url: url as CFURL))
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
+        for _ in 0..<pages {
+            context.beginPDFPage(nil)
+            context.endPDFPage()
+        }
+        context.closePDF()
     }
 
     // MARK: - Readers

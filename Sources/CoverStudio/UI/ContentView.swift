@@ -161,7 +161,29 @@ struct ContentView: View {
                 selectedTab: $selectedTab,
                 saveAction: { saveDocument() },
                 exportAction: { openExportOptions() }
-            ))
+            )
+        )
+        .background(WindowCloseGuard(shouldClose: confirmClose))
+    }
+
+    /// Asked by the window's close button and by Quit. Saving can be cancelled — a
+    /// save panel, or a failed write — in which case the close is refused too.
+    private func confirmClose() -> Bool {
+        guard isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Save changes before closing?"
+        alert.informativeText = "This cover has edits that are not on disk."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return saveCommittedDocument()
+        case .alertSecondButtonReturn:
+            return true
+        default:
+            return false
+        }
     }
 
     private func saveDocument() {
@@ -234,49 +256,35 @@ struct ContentView: View {
         }
     }
 
-    private func saveCommittedDocument() {
+    /// Saves the document. Returns false when the save was cancelled or failed, which
+    /// is what lets the close guard keep the window open.
+    @discardableResult
+    private func saveCommittedDocument() -> Bool {
         let targetURL: URL
-
         if let url = currentFileURL {
             targetURL = url
         } else if let root = projectRoot {
             // Derive cover/ folder from project root
             targetURL = ProjectManager.defaultCoverFile(in: URL(fileURLWithPath: root))
-            currentFileURL = targetURL
         } else {
-            // No file open and no project root — prompt for save location
+            // No file open and no project root — prompt for a save location.
             let panel = NSSavePanel()
             panel.allowedContentTypes = ProjectManager.coverContentTypes
             panel.nameFieldStringValue = "cover.md"
-            panel.begin { response in
-                if response == .OK, let url = panel.url {
-                    do {
-                        try ProjectManager.save(document.data, to: url)
-                        currentFileURL = url
-                        persistCurrentCoverFile(url)
-                        savedData = document.data
-                        NSApp.keyWindow?.isDocumentEdited = false
-                    } catch {
-                        let alert = NSAlert()
-                        alert.messageText = "Could not save file"
-                        alert.informativeText = error.localizedDescription
-                        alert.runModal()
-                    }
-                }
-            }
-            return
+            guard panel.runModal() == .OK, let url = panel.url else { return false }
+            targetURL = url
         }
 
         do {
             try ProjectManager.save(document.data, to: targetURL)
+            currentFileURL = targetURL
             persistCurrentCoverFile(targetURL)
             savedData = document.data
             NSApp.keyWindow?.isDocumentEdited = false
+            return true
         } catch {
-            let alert = NSAlert()
-            alert.messageText = "Could not save file"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
+            showAlert(title: "Could not save file", message: error.localizedDescription)
+            return false
         }
     }
 

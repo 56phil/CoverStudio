@@ -11,6 +11,8 @@ text, the spine, the back-cover copy, and the exports a printer or store expects
   from disk and renders again, so regenerated art shows up even when `cover.md` did not
   change.
 - **⌘S** saves. CoverStudio writes `cover.md` only when you save.
+- Closing the window or quitting with unsaved edits asks first. Choosing Save there
+  is the same save as ⌘S, and cancelling the save cancels the close.
 - **⌘N** starts a new, empty cover.
 - A file written by an older schema is upgraded the next time you save it, not when you
   open or check it.
@@ -30,9 +32,10 @@ render keeps the last cover on screen with a banner saying it is stale.
 Title, bold, body, and italic faces, plus the two text colours — one for front-cover
 text, one for back-cover and spine text.
 
-Font fields take a PostScript or family name, such as `Arial` or `Apple-Chancery`. A
-name the system cannot resolve is substituted with a system font and `validate` warns,
-because the cover would change typeface.
+Font fields take a PostScript or family name, such as `Arial` or `Apple-Chancery`, or
+the path to an `.otf`/`.ttf` file — the file is registered for the run, so a project can
+carry its own typefaces. A value that resolves to neither is substituted with a system
+font, and `validate` warns, because the cover would change typeface.
 
 ### Setup
 
@@ -44,6 +47,8 @@ Binding, interior, paper, trim, page count, units, and the hardcover template.
   spine, bleed, and safety margin; the custom fields start at the size you were using.
   Turn it back on to snap to the nearest preset.
 - **Page count** is stored per binding, and the paperback spine is computed from it.
+  *Read Page Count from PDF…* counts the typeset interior and sets it, so the spine
+  matches the book that was built rather than a remembered number.
 - **Hardcover template.** Exact values from your printer's cover calculator. When the
   fields are empty the KDP estimates are filled in so the cover can be previewed — verify
   them with the calculator before submitting.
@@ -82,7 +87,8 @@ Spine text on or off, the spine colour, the band width, and the title and author
 ## Validation
 
 Errors stop a render or export until they are fixed; warnings are advisory. `validate`
-reports them headless, and the window shows the counts.
+reports them headless — with `--bind pb|hc` to check the other binding's rules — and the
+window shows the counts.
 
 - **Errors**: missing front art, a colour that is not a hex value, a paper the interior
   does not offer, an incomplete hardcover template, a custom trim that is not positive, or

@@ -44,6 +44,9 @@ enum CLI {
     Common options:
       --cover <path>        Cover file or book project directory. May be given
                             instead of the positional argument.
+      --bind <pb|hc>        Override binding_type for this run only.
+      --pages-from <pdf>    Read the page count from the interior PDF and use it
+                            for the spine.
       --json                Emit machine-readable JSON on stdout.
       -h, --help            Show this help.
       -V, --version         Show the version.
@@ -58,7 +61,6 @@ enum CLI {
       --front-quality <q>   JPEG quality 0.0-1.0 for --out-front/--out-kindle
                             (default 0.95).
       --dpi <n>             DPI recorded in PNG/JPEG output (default 300).
-      --bind <pb|hc>        Override binding_type for this run only.
       --guides              Draw trim/spine guide lines into the output.
       --no-fit              Skip regenerating the <base>-fitted.png front image.
       --force               Render even when validation reports errors.
@@ -122,11 +124,39 @@ enum CLI {
   /// Options each command declares. A misspelled option that is silently ignored is
   /// exactly the kind a build script notices only when its output is wrong.
   private static let renderOptions: Set<String> = [
-    "cover", "out-pdf", "out-png", "out-front", "out-kindle", "front-format",
-    "front-quality", "dpi", "bind", "no-fit", "guides", "force", "json",
+    "cover", "bind", "pages-from", "out-pdf", "out-png", "out-front", "out-kindle",
+    "front-format", "front-quality", "dpi", "no-fit", "guides", "force", "json",
   ]
-  private static let validateOptions: Set<String> = ["cover", "strict", "json"]
-  private static let inspectOptions: Set<String> = ["cover", "bind", "json"]
+  private static let validateOptions: Set<String> = [
+    "cover", "bind", "pages-from", "strict", "json",
+  ]
+  private static let inspectOptions: Set<String> = ["cover", "bind", "pages-from", "json"]
+
+  /// Binding and page-count overrides shared by the three commands, followed by the
+  /// hardcover template fill that every path needs.
+  ///
+  /// Returns a usage message when a value is bad; PDF errors are thrown and become
+  /// exit 3. The page count is applied before the template fill so a hardcover spine
+  /// matches the interior that was just measured.
+  private static func applyRunOverrides(
+    _ parsed: Parsed, to data: inout CoverData
+  ) throws -> String? {
+    if let binding = parsed.value("bind") {
+      guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
+        return "--bind must be pb or hc."
+      }
+      // Every binding-specific field is stored per binding and resolved through
+      // `bindingType`, so setting it here is the whole override.
+      data.bindingType = parsedBinding
+    }
+    if let pagesPath = parsed.value("pages-from") {
+      data.applyPageCount(try PDFPageCount.count(atPath: pagesPath))
+    }
+    // A hardcover cover without the printer's template still needs geometry. This
+    // fills the same KDP estimates the editor's template fields display.
+    data.materializeHardcoverTemplate()
+    return nil
+  }
 
   private static func runRender(_ options: [String]) -> Int32 {
     guard let parsed = Parsed(options, allowed: renderOptions) else {
@@ -187,18 +217,10 @@ enum CLI {
     do {
       let coverURL = try resolveCover(coverArgument)
       var data = try ProjectManager.load(from: coverURL)
-      if let binding = parsed.value("bind") {
-        guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
-          FileHandle.standardError.write(Data("render: --bind must be pb or hc.\n".utf8))
-          return CLIExit.usage
-        }
-        // Every binding-specific field is stored per binding and resolved through
-        // `bindingType`, so setting it here is the whole override.
-        data.bindingType = parsedBinding
+      if let problem = try applyRunOverrides(parsed, to: &data) {
+        FileHandle.standardError.write(Data("render: \(problem)\n".utf8))
+        return CLIExit.usage
       }
-      // A hardcover cover without the printer's template still needs geometry.
-      // This fills the same KDP estimates the editor's template fields display.
-      data.materializeHardcoverTemplate()
 
       // Validation runs before rendering so a broken cover fails loudly rather
       // than producing a plausible image with a missing front art or a bad color.
@@ -350,7 +372,10 @@ enum CLI {
     do {
       let coverURL = try resolveCover(coverArgument)
       var data = try ProjectManager.load(from: coverURL)
-      data.materializeHardcoverTemplate()
+      if let problem = try applyRunOverrides(parsed, to: &data) {
+        FileHandle.standardError.write(Data("validate: \(problem)\n".utf8))
+        return CLIExit.usage
+      }
       let issues = Validation.validate(data, sourceURL: coverURL)
 
       let failed =
@@ -379,14 +404,10 @@ enum CLI {
     do {
       let coverURL = try resolveCover(coverArgument)
       var data = try ProjectManager.load(from: coverURL)
-      if let binding = parsed.value("bind") {
-        guard let parsedBinding = BindingType(rawValue: binding.lowercased()) else {
-          FileHandle.standardError.write(Data("inspect: --bind must be pb or hc.\n".utf8))
-          return CLIExit.usage
-        }
-        data.bindingType = parsedBinding
+      if let problem = try applyRunOverrides(parsed, to: &data) {
+        FileHandle.standardError.write(Data("inspect: \(problem)\n".utf8))
+        return CLIExit.usage
       }
-      data.materializeHardcoverTemplate()
       let geometry = try computeGeometry(from: data)
 
       let fields: [(String, Any)] = [

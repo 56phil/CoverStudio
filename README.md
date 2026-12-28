@@ -22,6 +22,9 @@ CoverStudio is early software. It can already:
 - Tune spine text, spine color, and color extension, in inches or as a percentage of the cover width so the band scales across trims.
 - Place back-cover blurb, quote, author bio, and author photo.
 - Set the back-cover blurb, quote, and bio font sizes, per binding (paperback and hardcover independently).
+- Use an installed font, or a font file kept beside the project.
+- Take the page count from the typeset interior PDF, from the Setup tab or the command line.
+- Ask before closing a window or quitting with unsaved edits.
 - Check a cover before rendering: required art, hex colours, font names, the paper the interior offers, and the spine against the page count.
 - Report copy that had to be clipped, on the back cover and on the spine.
 - Export the full wraparound cover as PDF or PNG, the front cover as JPEG, and the ebook cover at 1600 × 2400.
@@ -72,6 +75,11 @@ $BIN render ~/Developer/LaTeX/AllMyBooks/pic --out-kindle cover/kindle-pic.jpg
 # Check the cover without rendering anything.
 $BIN validate ~/Developer/LaTeX/AllMyBooks/pic
 
+# Take the page count from the typeset interior instead of transcribing it, so the
+# spine matches the book that was actually built. Works on all three commands.
+$BIN render ~/Developer/LaTeX/AllMyBooks/pic \
+     --pages-from build/pb/pic.pdf --out-pdf build/pic-cover.pdf
+
 # Read the computed layout (spine, wrap size, pixel dimensions).
 $BIN inspect ~/Developer/LaTeX/AllMyBooks/pic
 ```
@@ -99,7 +107,8 @@ A project directory is enough: the tool finds `cover/cover.md` inside it. The
 | `--front-format <fmt>` | `jpg` (default) or `png` for `--out-front` and `--out-kindle`. |
 | `--front-quality <q>` | JPEG quality, 0.0–1.0 (default `0.95`), for `--out-front` and `--out-kindle`. |
 | `--dpi <n>` | DPI recorded in PNG/JPEG output (default `300`). |
-| `--bind <pb\|hc>` | Override the binding for this run only. |
+| `--bind <pb\|hc>` | Override the binding for this run only (all commands). |
+| `--pages-from <pdf>` | Take the page count from the interior PDF, for the spine (all commands). |
 | `--guides` | Draw trim and spine guides into the output. |
 | `--no-fit` | Skip the `<base>-fitted.png` cache beside the front art; it is only rewritten when the panel, fit mode, or source changes. |
 | `--force` | Render even when validation reports errors. |
@@ -138,7 +147,9 @@ all: they render nothing and do not touch the project file.
 ### What `validate` checks
 
 Errors stop a render unless `--force` is passed; warnings are reported and can
-gate a build with `--strict`.
+gate a build with `--strict`. `validate` takes `--bind pb` or `--bind hc` to check
+the other binding's rules — the paper a hardcover does not offer, the template it
+needs — without editing the file.
 
 Errors:
 
@@ -329,6 +340,11 @@ spine_text: true
 
 Relative asset paths may be written relative to the book root, such as
 `cover/assets/base.png`, or relative to the cover metadata file.
+
+The font fields take a PostScript or family name, such as `Arial` or
+`Apple-Chancery`. A path to a `.otf` or `.ttf` works too: the file is registered
+with CoreText for the run, so a project can keep its typefaces beside the cover
+instead of depending on what is installed for the current user.
 
 ### Spine colour band across trims
 

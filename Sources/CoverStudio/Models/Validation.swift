@@ -166,22 +166,22 @@ struct Validation {
             }
         }
 
-        // Fonts. The renderer resolves these through NSFont(name:), which takes a
-        // PostScript or family name; when it misses, AppKit substitutes a system font
-        // and the cover silently changes typeface. `font_bold: EBGaramond12-AllSC` in
-        // a real project rendered Helvetica this way, with no diagnostic at all.
+        // Fonts. A value is a PostScript or family name, or a path to a font file; when
+        // it resolves to neither, the renderer substitutes a system font and the cover
+        // silently changes typeface. `font_bold: EBGaramond12-AllSC` in a real project
+        // rendered Helvetica this way, with no diagnostic at all.
         for (field, name) in [
             ("font_title", data.fontTitle),
             ("font_bold", data.fontBold),
             ("font_regular", data.fontRegular),
             ("font_italic", data.fontItalic),
         ] where !name.trimmingCharacters(in: .whitespaces).isEmpty {
-            if NSFont(name: name, size: 12) == nil {
+            if FontResolver.postScriptName(for: name, relativeTo: sourceURL) == nil {
                 issues.append(
                     Issue(
                         severity: .warning, field: field,
                         message:
-                            "Font \"\(name)\" is not installed; the renderer substitutes a system font."
+                            "Font \"\(name)\" is not installed and is not a readable font file; the renderer substitutes a system font."
                     ))
             }
         }

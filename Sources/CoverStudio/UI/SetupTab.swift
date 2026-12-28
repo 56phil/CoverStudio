@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SetupTab: View {
  @Binding var data: CoverData
@@ -59,6 +60,26 @@ struct SetupTab: View {
     data.pageCount = pageCount
    }
   )
+ }
+
+ private func readPageCountFromPDF() {
+  let panel = NSOpenPanel()
+  panel.allowedContentTypes = [.pdf]
+  panel.canChooseFiles = true
+  panel.canChooseDirectories = false
+  panel.allowsMultipleSelection = false
+  panel.prompt = "Use Page Count"
+  guard panel.runModal() == .OK, let url = panel.url else { return }
+  do {
+   var updated = data
+   updated.applyPageCount(try PDFPageCount.count(atPath: url.path))
+   data = updated
+  } catch {
+   let alert = NSAlert()
+   alert.messageText = "Could not read the PDF"
+   alert.informativeText = error.localizedDescription
+   alert.runModal()
+  }
  }
 
  var body: some View {
@@ -130,6 +151,9 @@ struct SetupTab: View {
    // ── Page ──
    Section("Page") {
     TextField("\(data.bindingType.label) page count", value: activePageCount, format: .number)
+    Button("Read Page Count from PDF\u{2026}") { readPageCountFromPDF() }
+     .buttonStyle(.borderless).controlSize(.small)
+     .help("Count the pages of the typeset interior and use that number for the spine.")
     Picker("Direction", selection: $data.readingDirection) {
      ForEach(ReadingDirection.allCases, id: \.self) { Text($0.label).tag($0) }
     }
