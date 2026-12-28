@@ -63,5 +63,10 @@ else
     echo "=== Skipping notarization; set NOTARY_PROFILE to notarize ==="
 fi
 
+echo "=== Writing release notes ==="
+NOTES_PATH="$DIST_DIR/${APP_NAME}-${VERSION}-notes.md"
+"$PROJECT_DIR/scripts/release-notes.sh" "$VERSION" > "$NOTES_PATH"
+
 echo "=== Release artifact ready ==="
 echo "$DMG_PATH"
+echo "$NOTES_PATH"

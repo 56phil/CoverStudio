@@ -19,12 +19,13 @@ Use your Apple ID, team ID, and an app-specific password when prompted.
 The version is declared once, in `Sources/CoverStudio/CLI.swift`:
 
 ```swift
-let coverStudioVersion = "0.1.13"
+let coverStudioVersion = "0.2.0"
 ```
 
-`scripts/version.sh` reads that line, and `build-app.sh` and `package-release.sh`
-both call it. So `CoverStudio --version`, the bundle's `CFBundleShortVersionString`,
-and the DMG filename all come from the same string.
+`scripts/version.sh` reads that line, and `build-app.sh`, `package-release.sh` and
+`release-notes.sh` all call it. So `CoverStudio --version`, the bundle's
+`CFBundleShortVersionString`, the DMG filename and the release notes header all come
+from the same string.
 
 Bump that line to cut a release. Editing a version inside a built `.app` changes
 nothing that ships, and a second copy of the number is how the CLI once drifted to
@@ -40,10 +41,12 @@ This creates:
 
 ```text
 dist/CoverStudio-<version>.dmg
+dist/CoverStudio-<version>-notes.md
 ```
 
-Unsigned DMGs are useful for your own testing, but they are not ideal for public users.
-If you share one with testers, include `UNSIGNED_INSTALL.md` in the release notes.
+The notes carry the unsigned notice and the commit changelog; see Publish On GitHub.
+Unsigned DMGs are useful for your own testing, but they are not ideal for public
+users — the generated notes already point at `UNSIGNED_INSTALL.md`.
 
 ## Build A Signed And Notarized DMG
 
@@ -63,7 +66,31 @@ The script:
 
 ## Publish On GitHub
 
-1. Create a new GitHub Release, such as `v<version>`.
-2. Attach `dist/CoverStudio-<version>.dmg`.
-3. Mention the minimum macOS version and any notable changes.
-4. Tell users to download the DMG from Releases, not the source ZIP.
+The packaging step writes the release notes next to the DMG, so nothing in them is
+hand-edited:
+
+```sh
+gh release create <version> dist/CoverStudio-<version>.dmg \
+    --target main \
+    --notes-file dist/CoverStudio-<version>-notes.md
+```
+
+`scripts/release-notes.sh` builds them from two things:
+
+- **The signing that happened.** `SIGN_IDENTITY` and `NOTARY_PROFILE` decide the
+  Install paragraph — signed and notarized, signed only, or unsigned with the
+  first-launch steps from `UNSIGNED_INSTALL.md`. A re-cut is generated, not edited.
+- **The commits since the previous tag**, grouped into features, fixes,
+  documentation and internal work.
+
+A signed re-cut of an existing release is therefore two commands plus an upload:
+
+```sh
+SIGN_IDENTITY="Developer ID Application: … (TEAMID)" \
+NOTARY_PROFILE="coverstudio-notary" ./scripts/package-release.sh
+gh release upload <version> dist/CoverStudio-<version>.dmg --clobber
+gh release edit <version> --prerelease=false \
+    --notes-file dist/CoverStudio-<version>-notes.md
+```
+
+Say in the release that users download the DMG from Releases, not the source ZIP.
