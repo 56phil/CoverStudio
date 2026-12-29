@@ -40,7 +40,7 @@ struct SpineTab: View {
                     TextField(
                         "Title Y offset", value: $data.spineTitleOffsetYInches, format: .number)
                     ElementStyleRows(
-                        resolvedFont: data.resolvedSpineTitleFont(), role: .bold,
+                        resolvedFont: data.resolvedSpineTitleFont(),
                         resolvedColor: data.resolvedSpineTitleColor(),
                         font: $data.spineTitleFont, color: $data.spineTitleColor)
                 }
@@ -50,7 +50,7 @@ struct SpineTab: View {
                     TextField(
                         "Author Y offset", value: $data.spineAuthorOffsetYInches, format: .number)
                     ElementStyleRows(
-                        resolvedFont: data.resolvedSpineAuthorFont(), role: .body,
+                        resolvedFont: data.resolvedSpineAuthorFont(),
                         resolvedColor: data.resolvedSpineAuthorColor(),
                         font: $data.spineAuthorFont, color: $data.spineAuthorColor)
                 }
