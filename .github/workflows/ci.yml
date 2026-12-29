@@ -12,7 +12,10 @@ concurrency:
 jobs:
   build-and-test:
     # The package targets macOS 14; macos-14 images are retired (Nov 2026), so use 15.
-    runs-on: macos-15
+    # The `macos-15` label is arm64, whose hosted pool cannot acquire a runner
+    # (runs 52505120652 and 52510125444 both died in the queue at 15m, steps: []).
+    # `macos-15-intel` is the x86_64 pool; nothing here is architecture-specific.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
