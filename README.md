@@ -219,8 +219,8 @@ save writes only the boxes that actually have an override.
 
 ## Back-Cover Font Sizes
 
-The blurb, quote, and author-bio sizes are adjustable, separately for paperback
-and hardcover. The controls are in the Back tab, under each block.
+The blurb, quote, attribution, and author-bio sizes are adjustable, separately for
+paperback and hardcover. The controls are in the Back tab, under each block.
 
 Each size is stored as `0` when unset, which means "use the default":
 
@@ -228,6 +228,7 @@ Each size is stored as `0` when unset, which means "use the default":
 | --- | --- |
 | `blurb_font_size_points` / `hc_blurb_font_size_points` | 43 |
 | `quote_font_size_points` / `hc_quote_font_size_points` | 38 |
+| `quote_attribution_font_size_points` / `hc_quote_attribution_font_size_points` | 30 |
 | `author_bio_font_size_points` / `hc_author_bio_font_size_points` | 32 |
 
 Sizes are in points at the render DPI (300), so 1pt here is 1px on the cover.

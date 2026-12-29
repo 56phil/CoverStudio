@@ -207,6 +207,11 @@ struct CoverData: Codable, Equatable {
         let stored = bindingType == .hc ? hcQuoteFontSizePoints : quoteFontSizePoints
         return stored > 0 ? stored : CoverLayoutDefaults.backQuoteFontSizePoints
     }
+    func resolvedQuoteAttributionFontSizePoints() -> Double {
+        let stored =
+            bindingType == .hc ? hcQuoteAttributionFontSizePoints : quoteAttributionFontSizePoints
+        return stored > 0 ? stored : CoverLayoutDefaults.backQuoteAttributionFontSizePoints
+    }
     func resolvedAuthorBioFontSizePoints() -> Double {
         let stored = bindingType == .hc ? hcAuthorBioFontSizePoints : authorBioFontSizePoints
         return stored > 0 ? stored : CoverLayoutDefaults.backAuthorBioFontSizePoints
@@ -375,6 +380,8 @@ struct CoverData: Codable, Equatable {
     var hcBlurbFontSizePoints: Double = 0.0
     var quoteFontSizePoints: Double = 0.0
     var hcQuoteFontSizePoints: Double = 0.0
+    var quoteAttributionFontSizePoints: Double = 0.0
+    var hcQuoteAttributionFontSizePoints: Double = 0.0
     var authorBioFontSizePoints: Double = 0.0
     var hcAuthorBioFontSizePoints: Double = 0.0
 
@@ -746,6 +753,8 @@ struct CoverData: Codable, Equatable {
         case hcBlurbFontSizePoints = "hc_blurb_font_size_points"
         case quoteFontSizePoints = "quote_font_size_points"
         case hcQuoteFontSizePoints = "hc_quote_font_size_points"
+        case quoteAttributionFontSizePoints = "quote_attribution_font_size_points"
+        case hcQuoteAttributionFontSizePoints = "hc_quote_attribution_font_size_points"
         case authorBioFontSizePoints = "author_bio_font_size_points"
         case hcAuthorBioFontSizePoints = "hc_author_bio_font_size_points"
         case pbBackAuthorImageOffsetXInches = "pb_back_author_image_offset_x_inches"
@@ -1065,6 +1074,9 @@ struct CoverData: Codable, Equatable {
         hcBlurbFontSizePoints = container.doubleOrZero(.hcBlurbFontSizePoints)
         quoteFontSizePoints = container.doubleOrZero(.quoteFontSizePoints)
         hcQuoteFontSizePoints = container.doubleOrZero(.hcQuoteFontSizePoints)
+        quoteAttributionFontSizePoints = container.doubleOrZero(.quoteAttributionFontSizePoints)
+        hcQuoteAttributionFontSizePoints = container.doubleOrZero(
+            .hcQuoteAttributionFontSizePoints)
         authorBioFontSizePoints = container.doubleOrZero(.authorBioFontSizePoints)
         hcAuthorBioFontSizePoints = container.doubleOrZero(.hcAuthorBioFontSizePoints)
         authorBioOffsetX = container.perBinding(
@@ -1302,6 +1314,10 @@ struct CoverData: Codable, Equatable {
         try container.encode(hcBlurbFontSizePoints, forKey: .hcBlurbFontSizePoints)
         try container.encode(quoteFontSizePoints, forKey: .quoteFontSizePoints)
         try container.encode(hcQuoteFontSizePoints, forKey: .hcQuoteFontSizePoints)
+        try container.encode(
+            quoteAttributionFontSizePoints, forKey: .quoteAttributionFontSizePoints)
+        try container.encode(
+            hcQuoteAttributionFontSizePoints, forKey: .hcQuoteAttributionFontSizePoints)
         try container.encode(authorBioFontSizePoints, forKey: .authorBioFontSizePoints)
         try container.encode(hcAuthorBioFontSizePoints, forKey: .hcAuthorBioFontSizePoints)
         try encodePerBinding(

@@ -254,6 +254,8 @@ struct Validation {
             ("hc_blurb_font_size_points", data.hcBlurbFontSizePoints),
             ("quote_font_size_points", data.quoteFontSizePoints),
             ("hc_quote_font_size_points", data.hcQuoteFontSizePoints),
+            ("quote_attribution_font_size_points", data.quoteAttributionFontSizePoints),
+            ("hc_quote_attribution_font_size_points", data.hcQuoteAttributionFontSizePoints),
             ("author_bio_font_size_points", data.authorBioFontSizePoints),
             ("hc_author_bio_font_size_points", data.hcAuthorBioFontSizePoints),
         ] {

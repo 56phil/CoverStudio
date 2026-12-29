@@ -827,6 +827,27 @@ final class ProjectManagerTests: XCTestCase {
       "The blurb must draw with its own face, not a hardcoded one.")
   }
 
+  func testRendererUsesAttributionFontSize() throws {
+    func render(_ size: Double) throws -> Data {
+      var data = CoverData()
+      data.bindingType = .pb
+      data.trimSize = .sixX9
+      data.pageCount = 200
+      data.quote = "A QUOTE"
+      data.quoteAttribution = "AN ATTRIBUTION"
+      data.quoteAttributionFontSizePoints = size
+
+      let geometry = try computeGeometry(from: data)
+      let image = try XCTUnwrap(
+        CoverRenderer(data: data, geometry: geometry).renderFullCover(includeGuides: false))
+      return try XCTUnwrap(image.dataProvider?.data) as Data
+    }
+
+    XCTAssertNotEqual(
+      try render(30), try render(16),
+      "The attribution must draw at its own size, not a hardcoded one.")
+  }
+
   func testRendererFrontCropUsesFullFrontPanel() throws {
     var data = CoverData()
     data.bindingType = .hc

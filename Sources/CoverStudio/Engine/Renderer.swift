@@ -271,10 +271,18 @@ struct CoverRenderer {
 
    let attr = data.quoteAttribution.trimmingCharacters(in: .whitespaces)
    if !attr.isEmpty {
-    let afont = CTFontCreateWithName(
-     textFont(data.resolvedQuoteAttributionFont(), fallback: "Arial") as CFString, 30, nil)
-    let acolor = NSColor(hex: data.resolvedQuoteAttributionColor())
     let atext = attr.hasPrefix("-") ? attr : "- \(attr)"
+    let attrFontName = textFont(data.resolvedQuoteAttributionFont(), fallback: "Arial")
+    let configuredAttrSize = data.resolvedQuoteAttributionFontSizePoints()
+    let afont = CTFontCreateWithName(
+     attrFontName as CFString,
+     fitFontSize(
+      text: atext, maxWidth: maxW,
+      maxSize: Int(configuredAttrSize.rounded()),
+      minSize: Int(min(configuredAttrSize, 12).rounded()),
+      fontName: attrFontName),
+     nil)
+    let acolor = NSColor(hex: data.resolvedQuoteAttributionColor())
     let ax = qcx + CGFloat(data.quoteAttributionOffsetXInches) * CGFloat(geometry.dpi)
     let attributionPillowAnchor =
      quotePillowAnchor

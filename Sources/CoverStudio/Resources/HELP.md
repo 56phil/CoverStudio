@@ -80,8 +80,8 @@ The front art and the front-cover text.
 
 Blurb, quote and attribution, author bio, and the author photo.
 
-- Blurb, quote, and bio sizes are points at 300 px/in, stored per binding. `0` means the
-  default.
+- Blurb, quote, attribution, and bio sizes are points at 300 px/in, stored per binding.
+  `0` means the default.
 - Each back-cover block has its own font and colour; the attribution follows the quote
   until you give it a style of its own.
 - The photo is bottom-aligned to the barcode zone. Circle and square crops can be moved

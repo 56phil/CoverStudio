@@ -37,6 +37,9 @@ struct BackTab: View {
     OffsetRow(
      "Attr offset", ox: $data.quoteAttributionOffsetXInches, oy: $data.quoteAttributionOffsetYInches
     )
+    FontSizeRow(
+     label: "Font size", points: activeAttributionFontSize,
+     defaultPoints: CoverLayoutDefaults.backQuoteAttributionFontSizePoints, range: 8...60)
     ElementStyleRows(
      resolvedFont: data.resolvedQuoteAttributionFont(), role: .italic,
      resolvedColor: data.resolvedQuoteAttributionColor(),
@@ -126,6 +129,22 @@ struct BackTab: View {
      data.hcQuoteFontSizePoints = $0
     } else {
      data.quoteFontSizePoints = $0
+    }
+   }
+  )
+ }
+
+ private var activeAttributionFontSize: Binding<Double> {
+  Binding(
+   get: {
+    data.bindingType == .hc
+     ? data.hcQuoteAttributionFontSizePoints : data.quoteAttributionFontSizePoints
+   },
+   set: {
+    if data.bindingType == .hc {
+     data.hcQuoteAttributionFontSizePoints = $0
+    } else {
+     data.quoteAttributionFontSizePoints = $0
     }
    }
   )

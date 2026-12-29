@@ -66,6 +66,27 @@ final class TextStyleTests: XCTestCase {
         XCTAssertEqual(data.resolvedSpineAuthorColor(), "#778899")
     }
 
+    func testAttributionSizeDefaultsAndRoutesPerBinding() {
+        var data = CoverData()
+        XCTAssertEqual(
+            data.resolvedQuoteAttributionFontSizePoints(),
+            CoverLayoutDefaults.backQuoteAttributionFontSizePoints)
+
+        data.quoteAttributionFontSizePoints = 24
+        XCTAssertEqual(data.resolvedQuoteAttributionFontSizePoints(), 24)
+
+        data.bindingType = .hc
+        XCTAssertEqual(
+            data.resolvedQuoteAttributionFontSizePoints(),
+            CoverLayoutDefaults.backQuoteAttributionFontSizePoints,
+            "The hardcover keeps its own size until one is set")
+
+        data.hcQuoteAttributionFontSizePoints = 18
+        XCTAssertEqual(data.resolvedQuoteAttributionFontSizePoints(), 18)
+        data.bindingType = .pb
+        XCTAssertEqual(data.resolvedQuoteAttributionFontSizePoints(), 24)
+    }
+
     func testStylesSurviveAYAMLRoundTrip() throws {
         var data = CoverData()
         data.frontTitleFont = "Apple-Chancery"
