@@ -24,7 +24,7 @@ enum CLIExit {
 /// DMG name, and `--version` cannot disagree.
 ///
 /// Bump it here. Editing the plist in a built `.app` changes nothing that ships.
-let coverStudioVersion = "0.2.0"
+let coverStudioVersion = "0.3.0"
 
 enum CLI {
 

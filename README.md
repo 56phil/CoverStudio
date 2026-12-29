@@ -21,7 +21,7 @@ CoverStudio is early software. It can already:
 - Preserve precomposed front art with `front_text: false`.
 - Tune spine text, spine color, and color extension, in inches or as a percentage of the cover width so the band scales across trims.
 - Place back-cover blurb, quote, author bio, and author photo.
-- Set the back-cover blurb, quote, and bio font sizes, per binding (paperback and hardcover independently).
+- Set the back-cover blurb, quote, attribution, and bio font sizes, per binding (paperback and hardcover independently).
 - Give each text box its own font and colour, using an installed font or a font file kept beside the project.
 - Take the page count from the typeset interior PDF, from the Setup tab or the command line.
 - Ask before closing a window or quitting with unsaved edits.
