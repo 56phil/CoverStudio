@@ -1,0 +1,65 @@
+name: Release
+
+# Cutting a release is `git tag <version> && git push origin <version>`; this builds
+# the DMG from that commit and attaches it to a GitHub Release. The version is not
+# passed in anywhere: scripts/version.sh reads the one declaration in CLI.swift, and
+# the next step fails if the tag disagrees with it.
+on:
+  push:
+    tags: ['[0-9]*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and upload the DMG artifact without creating a release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    # Same x86_64 pool as CI: the arm64 hosted pool cannot acquire a runner.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # scripts/release-notes.sh diffs the changelog against the previous tag.
+          fetch-depth: 0
+
+      - name: Check the tag against the declared version
+        if: github.event_name == 'push'
+        run: |
+          declared="$(scripts/version.sh)"
+          if [[ "$declared" != "$GITHUB_REF_NAME" ]]; then
+              echo "::error::tag is $GITHUB_REF_NAME but CLI.swift declares $declared; bump Sources/CoverStudio/CLI.swift and re-tag"
+              exit 1
+          fi
+          echo "tag $GITHUB_REF_NAME matches the declared version"
+
+      - name: Package the DMG
+        run: ./scripts/package-release.sh
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: CoverStudio-dmg
+          path: |
+            dist/*.dmg
+            dist/*-notes.md
+
+      # Every release so far is a pre-release: no Developer ID certificate is
+      # configured, so the DMG is unsigned and the generated notes say so and point
+      # at UNSIGNED_INSTALL.md. Add the signing secrets and re-cut before this
+      # becomes a full release.
+      - name: Publish the release
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(scripts/version.sh)"
+          gh release create "$version" "dist/CoverStudio-$version.dmg" \
+              --title "CoverStudio $version" \
+              --verify-tag \
+              --prerelease \
+              --notes-file "dist/CoverStudio-$version-notes.md"

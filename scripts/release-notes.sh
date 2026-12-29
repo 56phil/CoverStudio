@@ -27,7 +27,19 @@ fixes=()
 documentation=()
 internal=()
 
-PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match '[0-9]*' 2>/dev/null || true)"
+# Not `git describe --tags`: when the build runs from a tag (CI does), describe
+# finds the tag on HEAD itself, the range is empty, and the notes ship without a
+# changelog. Take the newest tag that is an ancestor of HEAD but not HEAD.
+HEAD_COMMIT="$(git rev-list -n1 HEAD)"
+PREVIOUS_TAG=""
+while IFS= read -r tag; do
+    tag_commit="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+    [[ -z "$tag_commit" || "$tag_commit" == "$HEAD_COMMIT" ]] && continue
+    git merge-base --is-ancestor "$tag_commit" "$HEAD_COMMIT" || continue
+    PREVIOUS_TAG="$tag"
+    break
+done < <(git tag --sort=-creatordate -l '[0-9]*')
+
 if [[ -n "$PREVIOUS_TAG" ]]; then
     RANGE="${PREVIOUS_TAG}..HEAD"
 else
