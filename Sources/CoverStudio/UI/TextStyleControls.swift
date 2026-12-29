@@ -1,39 +1,14 @@
 import AppKit
 import SwiftUI
 
-enum FontRole {
-    case title, bold, body, italic
-
-    var label: String {
-        switch self {
-        case .title: "Title font"
-        case .bold: "Bold font"
-        case .body: "Body font"
-        case .italic: "Italic font"
-        }
-    }
-
-    /// Whether a font name matches this role
-    func matches(_ fontName: String) -> Bool {
-        let lower = fontName.lowercased()
-        switch self {
-        case .title, .body:
-            return true  // show all fonts
-        case .bold:
-            return lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
-        case .italic:
-            return lower.contains("italic") || lower.contains("oblique")
-        }
-    }
-}
-
 /// The font and color for one text box, shown under its text and layout controls.
 ///
 /// Each picker displays the value the renderer will use: the box's own choice, or the
-/// shared default it inherits. Picking stores an override for this box only.
+/// shared default it inherits. Picking stores an override for this box only. Every box
+/// offers every installed font — a quote may be set in an upright face, and a title in
+/// a light one.
 struct ElementStyleRows: View {
     let resolvedFont: String
-    let role: FontRole
     let resolvedColor: String
     @Binding var font: String
     @Binding var color: String
@@ -41,8 +16,7 @@ struct ElementStyleRows: View {
     var body: some View {
         FontPicker(
             label: "Font",
-            fontName: Binding(get: { resolvedFont }, set: { font = $0 }),
-            role: role)
+            fontName: Binding(get: { resolvedFont }, set: { font = $0 }))
         HexColorRow(
             label: "Color",
             hex: Binding(get: { resolvedColor }, set: { color = $0 }))
@@ -54,24 +28,15 @@ struct ElementStyleRows: View {
 struct FontPicker: View {
     let label: String
     @Binding var fontName: String
-    let role: FontRole
 
     @State private var showSheet: Bool = false
     @State private var searchText: String = ""
 
-    static let roleFonts: [FontRole: [String]] = {
-        let all = NSFontManager.shared.availableFonts
-        var result: [FontRole: [String]] = [:]
-        for role in [FontRole.title, .bold, .body, .italic] {
-            result[role] = all.filter { role.matches($0) }.sorted()
-        }
-        return result
-    }()
+    static let allFonts = NSFontManager.shared.availableFonts.sorted()
 
     var availableFonts: [String] {
-        guard let fonts = Self.roleFonts[role] else { return [] }
-        if searchText.isEmpty { return fonts }
-        return fonts.filter { $0.lowercased().contains(searchText.lowercased()) }
+        guard !searchText.isEmpty else { return Self.allFonts }
+        return Self.allFonts.filter { $0.lowercased().contains(searchText.lowercased()) }
     }
 
     var body: some View {
