@@ -41,7 +41,8 @@ jobs:
       - name: Package the DMG
         run: ./scripts/package-release.sh
 
-      - uses: actions/upload-artifact@v5
+      # v5 still declares Node 20; v6 is the Node 24 release.
+      - uses: actions/upload-artifact@v6
         with:
           name: CoverStudio-dmg
           path: |
