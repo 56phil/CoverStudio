@@ -35,10 +35,8 @@ struct FrontTab: View {
             Section("Background Image") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        CommitOnBlurTextField(
-                            "Image path (optional)", text: $data.frontCoverImage
-                        )
-                        .truncationMode(.middle)
+                        TextField("Image path (optional)", text: $data.frontCoverImage)
+                            .truncationMode(.middle)
                         Button("Choose\u{2026}") { chooseImage() }
                             .buttonStyle(.borderless).controlSize(.small)
                     }
@@ -109,8 +107,7 @@ struct FrontTab: View {
             }
 
             Section("Title") {
-                CommitOnBlurTextField(
-                    label: "Title", prompt: "Book Title", text: $data.title)
+                TextField(text: $data.title, prompt: Text("Book Title")) { Text("Title") }
                 CenterAxisRow(
                     subject: "Title", centerX: activeTitleCenterX, centerY: activeTitleCenterY)
                 ScaleRow("Scale", scale: activeTitleScale)
@@ -118,8 +115,9 @@ struct FrontTab: View {
             }
 
             Section("Subtitle") {
-                CommitOnBlurTextField(
-                    label: "Subtitle", prompt: "Subtitle (optional)", text: $data.subtitle)
+                TextField(text: $data.subtitle, prompt: Text("Subtitle (optional)")) {
+                    Text("Subtitle")
+                }
                 CenterAxisRow(
                     subject: "Subtitle", centerX: activeSubtitleCenterX,
                     centerY: activeSubtitleCenterY)
@@ -137,8 +135,7 @@ struct FrontTab: View {
             }
 
             Section("Author") {
-                CommitOnBlurTextField(
-                    label: "Author", prompt: "Author Name", text: $data.authorName)
+                TextField(text: $data.authorName, prompt: Text("Author Name")) { Text("Author") }
                 CenterAxisRow(
                     subject: "Author", centerX: activeAuthorCenterX, centerY: activeAuthorCenterY)
                 ScaleRow("Scale", scale: activeAuthorScale)
@@ -300,7 +297,6 @@ struct FrontTab: View {
     }
 
     private func chooseImage() {
-        FieldEditCoordinator.shared.commitAll()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .tiff, .bmp, .heic]
         panel.canChooseFiles = true

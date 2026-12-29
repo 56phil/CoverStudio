@@ -209,9 +209,9 @@ struct ContentView: View {
     }
 
     private func commitPendingFieldEdits() {
-        // Text fields keep their draft until focus leaves, and a command has to act on
-        // what is on screen even while the field still has focus.
-        FieldEditCoordinator.shared.commitAll()
+        // An edit already reached the model on every keystroke; record its burst as one
+        // undo step and drop focus so the field does not swallow the next command.
+        undoCoordinator.flushPendingEdit()
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
@@ -371,7 +371,7 @@ struct ContentView: View {
         document.data.materializeHardcoverTemplate()
         currentFileURL = url
         previewResetID = UUID()
-        undoCoordinator.undoManager?.removeAllActions()
+        undoCoordinator.removeAllActions()
         persistCurrentCoverFile(url)
         noteRecent(url)
         savedData = document.data
@@ -414,7 +414,7 @@ struct ContentView: View {
         document.data = CoverData()
         currentFileURL = nil
         previewResetID = UUID()
-        undoCoordinator.undoManager?.removeAllActions()
+        undoCoordinator.removeAllActions()
         savedData = document.data
         savedCoverFilePath = ""
         savedProjectRoot = ""
@@ -852,15 +852,68 @@ struct ExportOptionsSheet: View {
 
 // ── Undo Coordinator ─────────────────────────────────────────────
 
+/// Records one undo step per burst of edits.
+///
+/// Text fields write to the model on every keystroke so the preview stays live. If each
+/// write registered its own undo step, ⌘Z would peel off one letter at a time. Instead
+/// consecutive changes fold into one pending step, recorded once the burst goes quiet —
+/// or immediately when a command (Save, Export, Reload, Close) asks for it.
+///
+/// The step is not registered while the burst is still open. UndoManager cannot hold a
+/// group across events without breaking ⌘Z, so a timer closes the burst instead.
 final class UndoCoordinator: NSObject, ObservableObject {
     weak var undoManager: UndoManager?
     var apply: ((CoverData) -> Void)?
 
+    /// A pause longer than this ends the burst and records its undo step.
+    static let coalescingWindow: TimeInterval = 0.75
+
+    private var pendingStart: CoverData?
+    private var pendingLatest: CoverData?
+    private var flushWork: DispatchWorkItem?
+
     func register(old: CoverData, new: CoverData) {
+        if pendingStart == nil {
+            pendingStart = old
+        }
+        pendingLatest = new
+        scheduleFlush()
+    }
+
+    /// Records the pending burst as one undo step. Safe to call when nothing is pending.
+    func flushPendingEdit() {
+        flushWork?.cancel()
+        flushWork = nil
+        guard let start = pendingStart, let latest = pendingLatest else { return }
+        pendingStart = nil
+        pendingLatest = nil
+        guard start != latest else { return }
+        registerStep(old: start, new: latest)
+    }
+
+    /// One undo action. Redo is registered in the same event, so it is available at once.
+    private func registerStep(old: CoverData, new: CoverData) {
         undoManager?.registerUndo(withTarget: self) { coordinator in
             coordinator.apply?(old)
-            coordinator.register(old: new, new: old)
+            coordinator.registerStep(old: new, new: old)
         }
         undoManager?.setActionName("Cover Edit")
+    }
+
+    private func scheduleFlush() {
+        flushWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.flushPendingEdit() }
+        flushWork = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + Self.coalescingWindow, execute: work)
+    }
+
+    /// Drops a pending burst — the document it belonged to is being replaced.
+    func removeAllActions() {
+        flushWork?.cancel()
+        flushWork = nil
+        pendingStart = nil
+        pendingLatest = nil
+        undoManager?.removeAllActions()
     }
 }

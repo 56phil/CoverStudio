@@ -167,7 +167,7 @@ struct HexColorRow: View {
             .labelsHidden()
             .accessibilityLabel(label)
 
-            CommitOnBlurTextField("#RRGGBB", text: $hex)
+            TextField("#RRGGBB", text: $hex)
                 .font(.system(.body, design: .monospaced))
                 .frame(minWidth: 130, idealWidth: 150, maxWidth: .infinity)
                 .accessibilityLabel("\(label) hex value")
