@@ -38,8 +38,8 @@ final class HelpDocumentTests: XCTestCase {
             if case .heading = block.kind { return block.text }
             return nil
         }
-        for tab in ["Fonts", "Setup", "Front", "Back", "Spine"] {
-            XCTAssertTrue(headings.contains(tab), "The help page is missing the \(tab) tab")
+        for heading in ["Setup", "Front", "Back", "Spine", "Text styles"] {
+            XCTAssertTrue(headings.contains(heading), "The help page is missing \(heading)")
         }
         XCTAssertTrue(headings.contains("Keyboard shortcuts"))
         XCTAssertTrue(headings.contains("Command line"))

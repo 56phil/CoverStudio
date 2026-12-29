@@ -780,6 +780,53 @@ final class ProjectManagerTests: XCTestCase {
       "Spine text must not use the front title color.")
   }
 
+  func testRendererUsesPerBoxTitleColor() throws {
+    var data = CoverData()
+    data.bindingType = .pb
+    data.trimSize = .sixX9
+    data.pageCount = 200
+    data.frontText = true
+    data.title = "TEST"
+    data.colorTitle = "#0000ff"
+    data.frontTitleColor = "#ff0000"
+
+    let geometry = try computeGeometry(from: data)
+    let image = try XCTUnwrap(
+      CoverRenderer(data: data, geometry: geometry).renderFullCover(includeGuides: false))
+
+    let frontRect = CGRect(
+      x: CGFloat(geometry.effectiveFrontLeft), y: 0,
+      width: CGFloat(geometry.frontWidth), height: CGFloat(image.height))
+    let frontPixels = try pixels(in: frontRect, from: image)
+
+    XCTAssertTrue(
+      frontPixels.contains { $0.red > 180 && $0.green < 80 && $0.blue < 80 },
+      "The title must use its own color when it has one.")
+    XCTAssertFalse(
+      frontPixels.contains { $0.blue > 180 && $0.red < 80 && $0.green < 80 },
+      "The title must not fall back to the shared color once it has its own.")
+  }
+
+  func testRendererUsesPerBoxBlurbFont() throws {
+    func render(_ font: String) throws -> Data {
+      var data = CoverData()
+      data.bindingType = .pb
+      data.trimSize = .sixX9
+      data.pageCount = 200
+      data.blurb = "BLURB TEXT"
+      data.blurbFont = font
+
+      let geometry = try computeGeometry(from: data)
+      let image = try XCTUnwrap(
+        CoverRenderer(data: data, geometry: geometry).renderFullCover(includeGuides: false))
+      return try XCTUnwrap(image.dataProvider?.data) as Data
+    }
+
+    XCTAssertNotEqual(
+      try render("Times-Roman"), try render("Arial"),
+      "The blurb must draw with its own face, not a hardcoded one.")
+  }
+
   func testRendererFrontCropUsesFullFrontPanel() throws {
     var data = CoverData()
     data.bindingType = .hc

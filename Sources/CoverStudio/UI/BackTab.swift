@@ -17,6 +17,10 @@ struct BackTab: View {
     FontSizeRow(
      label: "Font size", points: activeBlurbFontSize,
      defaultPoints: CoverLayoutDefaults.backBlurbFontSizePoints, range: 14...90)
+    ElementStyleRows(
+     resolvedFont: data.resolvedBlurbFont(), role: .body,
+     resolvedColor: data.resolvedBlurbColor(),
+     font: $data.blurbFont, color: $data.blurbColor)
    }
 
    Section("Quote") {
@@ -25,10 +29,18 @@ struct BackTab: View {
     FontSizeRow(
      label: "Font size", points: activeQuoteFontSize,
      defaultPoints: CoverLayoutDefaults.backQuoteFontSizePoints, range: 12...72)
+    ElementStyleRows(
+     resolvedFont: data.resolvedQuoteFont(), role: .italic,
+     resolvedColor: data.resolvedQuoteColor(),
+     font: $data.quoteFont, color: $data.quoteColor)
     TextField("Attribution", text: $data.quoteAttribution)
     OffsetRow(
      "Attr offset", ox: $data.quoteAttributionOffsetXInches, oy: $data.quoteAttributionOffsetYInches
     )
+    ElementStyleRows(
+     resolvedFont: data.resolvedQuoteAttributionFont(), role: .italic,
+     resolvedColor: data.resolvedQuoteAttributionColor(),
+     font: $data.quoteAttributionFont, color: $data.quoteAttributionColor)
    }
 
    Section("Author Bio") {
@@ -44,6 +56,10 @@ struct BackTab: View {
     FontSizeRow(
      label: "Font size", points: activeBioFontSize,
      defaultPoints: CoverLayoutDefaults.backAuthorBioFontSizePoints, range: 14...56)
+    ElementStyleRows(
+     resolvedFont: data.resolvedAuthorBioFont(), role: .body,
+     resolvedColor: data.resolvedAuthorBioColor(),
+     font: $data.authorBioFont, color: $data.authorBioColor)
    }
 
    Section("Author Photo") {

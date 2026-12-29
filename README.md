@@ -22,7 +22,7 @@ CoverStudio is early software. It can already:
 - Tune spine text, spine color, and color extension, in inches or as a percentage of the cover width so the band scales across trims.
 - Place back-cover blurb, quote, author bio, and author photo.
 - Set the back-cover blurb, quote, and bio font sizes, per binding (paperback and hardcover independently).
-- Use an installed font, or a font file kept beside the project.
+- Give each text box its own font and colour, using an installed font or a font file kept beside the project.
 - Take the page count from the typeset interior PDF, from the Setup tab or the command line.
 - Ask before closing a window or quitting with unsaved edits.
 - Reopen a book from File ▸ Open Recent, since a shelf of books is the normal case.
@@ -157,13 +157,13 @@ needs — without editing the file.
 Errors:
 
 - The front cover image path is missing, or the file it names does not exist.
-- `color_title`, `color_body`, or `spine_color` is not a hex colour (`auto` is allowed for the spine).
+- `color_title`, `color_body`, a per-box `*_color`, or `spine_color` is not a hex colour (`auto` is allowed for the spine).
 - `paper_type` is not one the interior and binding offer — colour interiors print on white only, and hardcovers have no groundwood.
 - A hardcover is missing part of its template, a custom trim is not positive, or the page count is under 24.
 
 Warnings:
 
-- A configured `font_title`, `font_bold`, `font_regular`, or `font_italic` does not resolve through `NSFont(name:)`. The renderer would substitute a system font, and the cover would change typeface.
+- A configured font — the shared `font_title`, `font_bold`, `font_regular`, or `font_italic`, or a per-box `*_font` — does not resolve through `NSFont(name:)`. The renderer would substitute a system font, and the cover would change typeface.
 - A scale is zero or negative, a font size is under 6pt, the blurb is empty, or the author photo path does not exist.
 - The front art or the author photo is too small for the size it prints at — below 250 DPI, with the pixel size it needs shown in the message.
 - The spine width disagrees with the page count by more than 0.02in — the mistake that prints a wrap which does not fit the book.
@@ -195,6 +195,27 @@ Running the binary from inside an unsigned `CoverStudio.app` prints one
 `sandbox_extension_issue_file_to_process` line to stderr during `render`. It is
 cosmetic: exit status and stdout are unaffected, and the plain binary
 (`.build/release/CoverStudio`) is silent.
+
+## Text Styles
+
+Each text box has its own font and colour. The pickers sit under the box's text and
+layout controls in the Front, Back, and Spine tabs. A box that was never touched stores
+nothing and keeps the shared default it always used:
+
+| Box | Keys | Falls back to |
+| --- | --- | --- |
+| Front title | `front_title_font`, `front_title_color` | `font_title` (Arial Black), `color_title` |
+| Front subtitle | `front_subtitle_font`, `front_subtitle_color` | Arial, `color_title` |
+| Front author | `front_author_font`, `front_author_color` | `font_bold`, `color_title` |
+| Blurb | `blurb_font`, `blurb_color` | Arial, `color_body` |
+| Quote | `quote_font`, `quote_color` | Arial, `color_body` |
+| Attribution | `quote_attribution_font`, `quote_attribution_color` | Arial, `color_body` |
+| Author bio | `author_bio_font`, `author_bio_color` | Arial, `color_body` |
+| Spine title | `spine_title_font`, `spine_title_color` | `font_bold`, `color_body` |
+| Spine author | `spine_author_font`, `spine_author_color` | `font_regular`, `color_body` |
+
+Empty and absent keys both mean "inherit", so old cover files render unchanged and a
+save writes only the boxes that actually have an override.
 
 ## Back-Cover Font Sizes
 

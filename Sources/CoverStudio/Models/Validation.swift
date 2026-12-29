@@ -127,11 +127,30 @@ struct Validation {
 
         issues.append(contentsOf: resolutionIssues(for: data, sourceURL: sourceURL))
 
-        // Colors
+        // Colors. The shared title/body colors are always checked; a text box that
+        // names its own color is checked under its own field.
         for (key, color, label) in [
             ("color_title", data.colorTitle, "Front text color"),
             ("color_body", data.colorBody, "Back and spine text color"),
         ] {
+            if !isValidHexColor(color) {
+                issues.append(
+                    Issue(
+                        severity: .error, field: key,
+                        message: "\(label) must be a HEX color such as #daa520."))
+            }
+        }
+        for (key, color, label) in [
+            ("front_title_color", data.frontTitleColor, "Title color"),
+            ("front_subtitle_color", data.frontSubtitleColor, "Subtitle color"),
+            ("front_author_color", data.frontAuthorColor, "Author color"),
+            ("blurb_color", data.blurbColor, "Blurb color"),
+            ("quote_color", data.quoteColor, "Quote color"),
+            ("quote_attribution_color", data.quoteAttributionColor, "Attribution color"),
+            ("author_bio_color", data.authorBioColor, "Author bio color"),
+            ("spine_title_color", data.spineTitleColor, "Spine title color"),
+            ("spine_author_color", data.spineAuthorColor, "Spine author color"),
+        ] where !color.trimmingCharacters(in: .whitespaces).isEmpty {
             if !isValidHexColor(color) {
                 issues.append(
                     Issue(
@@ -177,6 +196,15 @@ struct Validation {
             ("font_bold", data.fontBold),
             ("font_regular", data.fontRegular),
             ("font_italic", data.fontItalic),
+            ("front_title_font", data.frontTitleFont),
+            ("front_subtitle_font", data.frontSubtitleFont),
+            ("front_author_font", data.frontAuthorFont),
+            ("blurb_font", data.blurbFont),
+            ("quote_font", data.quoteFont),
+            ("quote_attribution_font", data.quoteAttributionFont),
+            ("author_bio_font", data.authorBioFont),
+            ("spine_title_font", data.spineTitleFont),
+            ("spine_author_font", data.spineAuthorFont),
         ] where !name.trimmingCharacters(in: .whitespaces).isEmpty {
             if FontResolver.postScriptName(for: name, relativeTo: sourceURL) == nil {
                 issues.append(

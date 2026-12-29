@@ -27,23 +27,25 @@ enum FontRole {
     }
 }
 
-struct FontsTab: View {
-    @Binding var data: CoverData
+/// The font and color for one text box, shown under its text and layout controls.
+///
+/// Each picker displays the value the renderer will use: the box's own choice, or the
+/// shared default it inherits. Picking stores an override for this box only.
+struct ElementStyleRows: View {
+    let resolvedFont: String
+    let role: FontRole
+    let resolvedColor: String
+    @Binding var font: String
+    @Binding var color: String
 
     var body: some View {
-        Form {
-            Section("Fonts") {
-                FontPicker(label: "Title font", fontName: $data.fontTitle, role: .title)
-                FontPicker(label: "Bold font", fontName: $data.fontBold, role: .bold)
-                FontPicker(label: "Body font", fontName: $data.fontRegular, role: .body)
-                FontPicker(label: "Italic font", fontName: $data.fontItalic, role: .italic)
-            }
-
-            Section("Colors") {
-                HexColorRow(label: "Front text", hex: $data.colorTitle)
-                HexColorRow(label: "Back & spine text", hex: $data.colorBody)
-            }
-        }
+        FontPicker(
+            label: "Font",
+            fontName: Binding(get: { resolvedFont }, set: { font = $0 }),
+            role: role)
+        HexColorRow(
+            label: "Color",
+            hex: Binding(get: { resolvedColor }, set: { color = $0 }))
     }
 }
 

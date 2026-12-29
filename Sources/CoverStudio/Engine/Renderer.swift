@@ -192,6 +192,12 @@ struct CoverRenderer {
   CGFloat(geometry.totalHeight) - pillowY
  }
 
+ /// A text box's face: a name or font-file path resolved the same way for every box,
+ /// falling back to the face the renderer used before per-box fonts existed.
+ private func textFont(_ name: String, fallback: String) -> String {
+  FontResolver.postScriptName(for: name, relativeTo: sourceURL) ?? fallback
+ }
+
  // ── Back Cover ─────────────────────────────────────
 
  private func drawBack(ctx: CGContext, spineColor: NSColor) {
@@ -227,20 +233,22 @@ struct CoverRenderer {
     ctx: ctx, text: blurb, x: bx,
     pillowTop: byPillow,
     font: CTFontCreateWithName(
-     "Arial" as CFString, CGFloat(data.resolvedBlurbFontSizePoints()), nil),
-    color: NSColor(hex: data.colorBody), maxWidth: min(maxW, blurbMaxWidth),
+     textFont(data.resolvedBlurbFont(), fallback: "Arial") as CFString,
+     CGFloat(data.resolvedBlurbFontSizePoints()), nil),
+    color: NSColor(hex: data.resolvedBlurbColor()), maxWidth: min(maxW, blurbMaxWidth),
     lineSpacing: 6, paragraphSpacing: 20, maxPillowBottom: maxYPillow, blockName: "blurb")
   }
 
   // Quote — centered below blurb
   let quote = data.quote.trimmingCharacters(in: .whitespaces)
   if !quote.isEmpty {
+   let quoteFontName = textFont(data.resolvedQuoteFont(), fallback: "Arial")
    let qcx =
     CGFloat(g.effectiveBackLeft) + CGFloat(g.frontWidth) / 2 + CGFloat(data.quoteOffsetXInches)
     * CGFloat(geometry.dpi)
    let configuredQuoteSize = data.resolvedQuoteFontSizePoints()
    let font = CTFontCreateWithName(
-    "Arial" as CFString,
+    quoteFontName as CFString,
     fitFontSize(
      text: "\u{201C}\(quote)\u{201D}", maxWidth: maxW,
      maxSize: Int(configuredQuoteSize.rounded()),
@@ -249,9 +257,9 @@ struct CoverRenderer {
      // control ignoring the setting.
      minSize: Int(
       min(configuredQuoteSize, CoverLayoutDefaults.backQuoteMinFontSizePoints).rounded()),
-     fontName: "Arial"),
+     fontName: quoteFontName),
     nil)
-   let color = NSColor(hex: data.colorBody)
+   let color = NSColor(hex: data.resolvedQuoteColor())
    let quoteText = "\u{201C}\(quote)\u{201D}"
    let quotePillowAnchor =
     blurbPillowBottom + CGFloat(CoverGeometry.px(CoverLayoutDefaults.backQuoteGapInches)) + CGFloat(
@@ -263,8 +271,9 @@ struct CoverRenderer {
 
    let attr = data.quoteAttribution.trimmingCharacters(in: .whitespaces)
    if !attr.isEmpty {
-    let afont = CTFontCreateWithName("Arial" as CFString, 30, nil)
-    let acolor = NSColor(hex: data.colorBody)
+    let afont = CTFontCreateWithName(
+     textFont(data.resolvedQuoteAttributionFont(), fallback: "Arial") as CFString, 30, nil)
+    let acolor = NSColor(hex: data.resolvedQuoteAttributionColor())
     let atext = attr.hasPrefix("-") ? attr : "- \(attr)"
     let ax = qcx + CGFloat(data.quoteAttributionOffsetXInches) * CGFloat(geometry.dpi)
     let attributionPillowAnchor =
@@ -335,8 +344,9 @@ struct CoverRenderer {
   let bio = data.resolvedAuthorBio().trimmingCharacters(in: .whitespaces)
   if !bio.isEmpty {
    let bfont = CTFontCreateWithName(
-    "Arial" as CFString, CGFloat(data.resolvedAuthorBioFontSizePoints()), nil)
-   let bcolor = NSColor(hex: data.colorBody)
+    textFont(data.resolvedAuthorBioFont(), fallback: "Arial") as CFString,
+    CGFloat(data.resolvedAuthorBioFontSizePoints()), nil)
+   let bcolor = NSColor(hex: data.resolvedAuthorBioColor())
    let bx = safeX + CGFloat(data.authorBioOffsetXInches) * CGFloat(geometry.dpi)
 
    // bioStartPillow = trimBottom - 2.5in + offsetY, flows down
@@ -373,7 +383,7 @@ struct CoverRenderer {
   let maxW = CGFloat(g.frontWidth - g.safe * 2)
   let centerX = CGFloat(g.effectiveFrontLeft) + CGFloat(g.frontWidth) / 2
   let centerPillowY = CGFloat(g.trimTop) + CGFloat(g.frontHeight) / 2
-  let gold = NSColor(hex: data.colorTitle)
+  let titleColor = NSColor(hex: data.resolvedFrontTitleColor())
   let frontTextRect = CGRect(
    x: CGFloat(g.effectiveFrontLeft),
    y: cgYf(CGFloat(g.trimBottom)),
@@ -386,10 +396,7 @@ struct CoverRenderer {
   // Title — Pillow: y = trimTop + 0.72in + offsetY
   let titleText = data.title.uppercased()
   if !titleText.isEmpty {
-   let fontName =
-    FontResolver.postScriptName(
-     for: data.fontTitle.isEmpty ? "Arial Black" : data.fontTitle, relativeTo: sourceURL)
-    ?? "Arial Black"
+   let fontName = textFont(data.resolvedFrontTitleFont(), fallback: "Arial Black")
    let scale = data.resolvedTitleScale()
    let fontSize = fitFontSize(
     text: titleText, maxWidth: maxW,
@@ -411,7 +418,7 @@ struct CoverRenderer {
    // inside instead of being cut by the panel clip.
    let titlePillowTop = max(titleAnchor - titleHeight, CGFloat(g.trimTop))
    _ = drawCenteredText(
-    ctx: ctx, text: titleText, font: font, color: gold, centerX: tx, pillowY: titlePillowTop,
+    ctx: ctx, text: titleText, font: font, color: titleColor, centerX: tx, pillowY: titlePillowTop,
     canvasHeight: CGFloat(geometry.totalHeight), shadow: true
    )
 
@@ -420,12 +427,14 @@ struct CoverRenderer {
    if !subtitle.isEmpty {
     let subtitleScale = data.resolvedSubtitleScale()
     let maxSubtitleSize = max(10, Int(42 * subtitleScale))
+    let subtitleFontName = textFont(data.resolvedFrontSubtitleFont(), fallback: "Arial")
     let sfont = CTFontCreateWithName(
-     "Arial" as CFString,
+     subtitleFontName as CFString,
      fitFontSize(
-      text: subtitle, maxWidth: maxW, maxSize: maxSubtitleSize, minSize: 10, fontName: "Arial"), nil
+      text: subtitle, maxWidth: maxW, maxSize: maxSubtitleSize, minSize: 10,
+      fontName: subtitleFontName), nil
     )
-    let scolor = gold
+    let scolor = NSColor(hex: data.resolvedFrontSubtitleColor())
     let sx =
      data.resolvedSubtitleCenterX()
      ? centerX
@@ -446,9 +455,7 @@ struct CoverRenderer {
   // Author — Pillow: y = trimBottom - 0.57in + offsetY
   let authorText = data.authorName.uppercased()
   if !authorText.isEmpty {
-   let fontName =
-    FontResolver.postScriptName(
-     for: data.fontBold.isEmpty ? "Arial" : data.fontBold, relativeTo: sourceURL) ?? "Arial"
+   let fontName = textFont(data.resolvedFrontAuthorFont(), fallback: "Arial")
    let scale = data.resolvedAuthorScale()
    let fontSize = fitFontSize(
     text: authorText, maxWidth: maxW,
@@ -465,7 +472,8 @@ struct CoverRenderer {
     : CGFloat(g.trimBottom) - CGFloat(CoverGeometry.px(CoverLayoutDefaults.frontAuthorBottomInches))
      + CGFloat(data.resolvedAuthorOffsetY()) * CGFloat(geometry.dpi)
    _ = drawCenteredText(
-    ctx: ctx, text: authorText, font: font, color: gold, centerX: ax,
+    ctx: ctx, text: authorText, font: font, color: NSColor(hex: data.resolvedFrontAuthorColor()),
+    centerX: ax,
     pillowY: authorAnchor - authorHeight, canvasHeight: CGFloat(geometry.totalHeight),
     shadow: false)
   }
@@ -567,7 +575,6 @@ struct CoverRenderer {
   let center =
    CGFloat(g.spineLeft) + CGFloat(g.spineWidth) / 2 + CGFloat(data.spineTextOffsetInches)
    * CGFloat(geometry.dpi)
-  let textColor = NSColor(hex: data.colorBody)
 
   let st = data.title.uppercased()
   let sa = data.authorName.uppercased()
@@ -592,29 +599,24 @@ struct CoverRenderer {
    2 * max(0, min(authorPillow - authorNeighbour, CGFloat(g.trimBottom) - authorPillow) - gapPx)
 
   if !st.isEmpty {
-   let fontName =
-    FontResolver.postScriptName(
-     for: data.fontBold.isEmpty ? "Arial" : data.fontBold, relativeTo: sourceURL) ?? "Arial"
+   let fontName = textFont(data.resolvedSpineTitleFont(), fallback: "Arial")
    let size = fitSpineFontSize(
     text: st, maxLength: titleMaxLength, maxSize: 42, minSize: 12, fontName: fontName)
    let font = CTFontCreateWithName(fontName as CFString, size, nil)
    reportSpineOverflow(text: st, font: font, maxLength: titleMaxLength, block: "spine title")
    drawRotatedText(
-    ctx: ctx, text: st, font: font, color: textColor,
+    ctx: ctx, text: st, font: font, color: NSColor(hex: data.resolvedSpineTitleColor()),
     centerX: center + CGFloat(data.spineTitleOffsetXInches) * CGFloat(geometry.dpi),
     y: cgYf(titlePillow), degrees: spineDegrees)
   }
   if !sa.isEmpty {
-   let fontName =
-    FontResolver.postScriptName(
-     for: data.fontRegular.isEmpty ? "Arial" : data.fontRegular, relativeTo: sourceURL)
-    ?? "Arial"
+   let fontName = textFont(data.resolvedSpineAuthorFont(), fallback: "Arial")
    let size = fitSpineFontSize(
     text: sa, maxLength: authorMaxLength, maxSize: 28, minSize: 10, fontName: fontName)
    let font = CTFontCreateWithName(fontName as CFString, size, nil)
    reportSpineOverflow(text: sa, font: font, maxLength: authorMaxLength, block: "spine author")
    drawRotatedText(
-    ctx: ctx, text: sa, font: font, color: textColor,
+    ctx: ctx, text: sa, font: font, color: NSColor(hex: data.resolvedSpineAuthorColor()),
     centerX: center + CGFloat(data.spineAuthorOffsetXInches) * CGFloat(geometry.dpi),
     y: cgYf(authorPillow), degrees: spineDegrees)
   }

@@ -212,6 +212,54 @@ struct CoverData: Codable, Equatable {
         return stored > 0 ? stored : CoverLayoutDefaults.backAuthorBioFontSizePoints
     }
 
+    // Per-text-box style. Each box resolves its own value when set, otherwise the
+    // shared default the renderer used before these fields existed. The fallbacks are
+    // what make an old cover.md render identically: the back-cover blocks used Arial,
+    // the subtitle used Arial, and the faces below were hardcoded to match.
+    private func style(_ own: String, fallback: String) -> String {
+        let trimmed = own.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+    private func sharedFont(_ value: String, default fallback: String) -> String {
+        value.isEmpty ? fallback : value
+    }
+
+    func resolvedFrontTitleFont() -> String {
+        style(frontTitleFont, fallback: sharedFont(fontTitle, default: "Arial Black"))
+    }
+    func resolvedFrontSubtitleFont() -> String {
+        style(frontSubtitleFont, fallback: "Arial")
+    }
+    func resolvedFrontAuthorFont() -> String {
+        style(frontAuthorFont, fallback: sharedFont(fontBold, default: "Arial"))
+    }
+    func resolvedBlurbFont() -> String { style(blurbFont, fallback: "Arial") }
+    func resolvedQuoteFont() -> String { style(quoteFont, fallback: "Arial") }
+    func resolvedQuoteAttributionFont() -> String {
+        style(quoteAttributionFont, fallback: "Arial")
+    }
+    func resolvedAuthorBioFont() -> String { style(authorBioFont, fallback: "Arial") }
+    func resolvedSpineTitleFont() -> String {
+        style(spineTitleFont, fallback: sharedFont(fontBold, default: "Arial"))
+    }
+    func resolvedSpineAuthorFont() -> String {
+        style(spineAuthorFont, fallback: sharedFont(fontRegular, default: "Arial"))
+    }
+
+    func resolvedFrontTitleColor() -> String { style(frontTitleColor, fallback: colorTitle) }
+    func resolvedFrontSubtitleColor() -> String {
+        style(frontSubtitleColor, fallback: colorTitle)
+    }
+    func resolvedFrontAuthorColor() -> String { style(frontAuthorColor, fallback: colorTitle) }
+    func resolvedBlurbColor() -> String { style(blurbColor, fallback: colorBody) }
+    func resolvedQuoteColor() -> String { style(quoteColor, fallback: colorBody) }
+    func resolvedQuoteAttributionColor() -> String {
+        style(quoteAttributionColor, fallback: colorBody)
+    }
+    func resolvedAuthorBioColor() -> String { style(authorBioColor, fallback: colorBody) }
+    func resolvedSpineTitleColor() -> String { style(spineTitleColor, fallback: colorBody) }
+    func resolvedSpineAuthorColor() -> String { style(spineAuthorColor, fallback: colorBody) }
+
     // Spine
     var spineText: Bool = true
     var spineColor: String = "auto"
@@ -337,16 +385,39 @@ struct CoverData: Codable, Equatable {
     var authorPhotoCropOffsetX: Double = 0.0  // -1…+1, shifts crop window left/right within source image
     var authorPhotoCropOffsetY: Double = 0.0  // -1…+1, shifts crop window up/down within source image
 
-    // Colors. All front-cover text uses colorTitle; all back-cover and spine
-    // text uses colorBody.
+    // Colors. colorTitle and colorBody are the shared defaults: front-cover text
+    // falls back to colorTitle, back-cover and spine text to colorBody, unless that
+    // text box has a color of its own.
     var colorTitle: String = "#daa520"
     var colorBody: String = "#efe6d4"
 
-    // Fonts
+    // Fonts. fontTitle, fontBold and fontRegular are the shared defaults each text
+    // box inherits until it names a face of its own.
     var fontTitle: String = ""
     var fontBold: String = ""
     var fontRegular: String = ""
     var fontItalic: String = ""
+
+    // Per-text-box style overrides. Empty means "inherit the shared default above",
+    // so a cover.md written before these fields renders exactly as it did.
+    var frontTitleFont: String = ""
+    var frontTitleColor: String = ""
+    var frontSubtitleFont: String = ""
+    var frontSubtitleColor: String = ""
+    var frontAuthorFont: String = ""
+    var frontAuthorColor: String = ""
+    var blurbFont: String = ""
+    var blurbColor: String = ""
+    var quoteFont: String = ""
+    var quoteColor: String = ""
+    var quoteAttributionFont: String = ""
+    var quoteAttributionColor: String = ""
+    var authorBioFont: String = ""
+    var authorBioColor: String = ""
+    var spineTitleFont: String = ""
+    var spineTitleColor: String = ""
+    var spineAuthorFont: String = ""
+    var spineAuthorColor: String = ""
 
     // Hardcover template
     var templateFullCoverWidth: Double?
@@ -728,6 +799,25 @@ struct CoverData: Codable, Equatable {
         case fontRegular = "font_regular"
         case fontItalic = "font_italic"
 
+        case frontTitleFont = "front_title_font"
+        case frontTitleColor = "front_title_color"
+        case frontSubtitleFont = "front_subtitle_font"
+        case frontSubtitleColor = "front_subtitle_color"
+        case frontAuthorFont = "front_author_font"
+        case frontAuthorColor = "front_author_color"
+        case blurbFont = "blurb_font"
+        case blurbColor = "blurb_color"
+        case quoteFont = "quote_font"
+        case quoteColor = "quote_color"
+        case quoteAttributionFont = "quote_attribution_font"
+        case quoteAttributionColor = "quote_attribution_color"
+        case authorBioFont = "author_bio_font"
+        case authorBioColor = "author_bio_color"
+        case spineTitleFont = "spine_title_font"
+        case spineTitleColor = "spine_title_color"
+        case spineAuthorFont = "spine_author_font"
+        case spineAuthorColor = "spine_author_color"
+
         case templateFullCoverWidth = "template_full_cover_width"
         case templateFullCoverHeight = "template_full_cover_height"
         case templateFrontCoverWidth = "template_front_cover_width"
@@ -1022,6 +1112,25 @@ struct CoverData: Codable, Equatable {
         fontRegular = container.stringOrEmpty(.fontRegular)
         fontItalic = container.stringOrEmpty(.fontItalic)
 
+        frontTitleFont = container.stringOrEmpty(.frontTitleFont)
+        frontTitleColor = container.stringOrEmpty(.frontTitleColor)
+        frontSubtitleFont = container.stringOrEmpty(.frontSubtitleFont)
+        frontSubtitleColor = container.stringOrEmpty(.frontSubtitleColor)
+        frontAuthorFont = container.stringOrEmpty(.frontAuthorFont)
+        frontAuthorColor = container.stringOrEmpty(.frontAuthorColor)
+        blurbFont = container.stringOrEmpty(.blurbFont)
+        blurbColor = container.stringOrEmpty(.blurbColor)
+        quoteFont = container.stringOrEmpty(.quoteFont)
+        quoteColor = container.stringOrEmpty(.quoteColor)
+        quoteAttributionFont = container.stringOrEmpty(.quoteAttributionFont)
+        quoteAttributionColor = container.stringOrEmpty(.quoteAttributionColor)
+        authorBioFont = container.stringOrEmpty(.authorBioFont)
+        authorBioColor = container.stringOrEmpty(.authorBioColor)
+        spineTitleFont = container.stringOrEmpty(.spineTitleFont)
+        spineTitleColor = container.stringOrEmpty(.spineTitleColor)
+        spineAuthorFont = container.stringOrEmpty(.spineAuthorFont)
+        spineAuthorColor = container.stringOrEmpty(.spineAuthorColor)
+
         templateFullCoverWidth = try container.decodeIfPresent(
             Double.self, forKey: .templateFullCoverWidth)
         templateFullCoverHeight = try container.decodeIfPresent(
@@ -1224,6 +1333,31 @@ struct CoverData: Codable, Equatable {
         try container.encode(fontBold, forKey: .fontBold)
         try container.encode(fontRegular, forKey: .fontRegular)
         try container.encode(fontItalic, forKey: .fontItalic)
+
+        // Per-box styles are written only when set, so an untouched cover.md keeps
+        // inheriting the shared defaults and stays free of redundant keys.
+        for (value, key) in [
+            (frontTitleFont, CodingKeys.frontTitleFont),
+            (frontTitleColor, .frontTitleColor),
+            (frontSubtitleFont, .frontSubtitleFont),
+            (frontSubtitleColor, .frontSubtitleColor),
+            (frontAuthorFont, .frontAuthorFont),
+            (frontAuthorColor, .frontAuthorColor),
+            (blurbFont, .blurbFont),
+            (blurbColor, .blurbColor),
+            (quoteFont, .quoteFont),
+            (quoteColor, .quoteColor),
+            (quoteAttributionFont, .quoteAttributionFont),
+            (quoteAttributionColor, .quoteAttributionColor),
+            (authorBioFont, .authorBioFont),
+            (authorBioColor, .authorBioColor),
+            (spineTitleFont, .spineTitleFont),
+            (spineTitleColor, .spineTitleColor),
+            (spineAuthorFont, .spineAuthorFont),
+            (spineAuthorColor, .spineAuthorColor),
+        ] where !value.isEmpty {
+            try container.encode(value, forKey: key)
+        }
         try container.encodeIfPresent(templateFullCoverWidth, forKey: .templateFullCoverWidth)
         try container.encodeIfPresent(templateFullCoverHeight, forKey: .templateFullCoverHeight)
         try container.encodeIfPresent(templateFrontCoverWidth, forKey: .templateFrontCoverWidth)

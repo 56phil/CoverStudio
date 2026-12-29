@@ -112,6 +112,10 @@ struct FrontTab: View {
                     subject: "Title", centerX: activeTitleCenterX, centerY: activeTitleCenterY)
                 ScaleRow("Scale", scale: activeTitleScale)
                 OffsetRow("Offset", ox: activeTitleOffsetX, oy: activeTitleOffsetY)
+                ElementStyleRows(
+                    resolvedFont: data.resolvedFrontTitleFont(), role: .title,
+                    resolvedColor: data.resolvedFrontTitleColor(),
+                    font: $data.frontTitleFont, color: $data.frontTitleColor)
             }
 
             Section("Subtitle") {
@@ -132,6 +136,10 @@ struct FrontTab: View {
                         .foregroundColor(.secondary)
                 }
                 OffsetRow("Offset", ox: activeSubtitleOffsetX, oy: activeSubtitleOffsetY)
+                ElementStyleRows(
+                    resolvedFont: data.resolvedFrontSubtitleFont(), role: .body,
+                    resolvedColor: data.resolvedFrontSubtitleColor(),
+                    font: $data.frontSubtitleFont, color: $data.frontSubtitleColor)
             }
 
             Section("Author") {
@@ -140,6 +148,10 @@ struct FrontTab: View {
                     subject: "Author", centerX: activeAuthorCenterX, centerY: activeAuthorCenterY)
                 ScaleRow("Scale", scale: activeAuthorScale)
                 OffsetRow("Offset", ox: activeAuthorOffsetX, oy: activeAuthorOffsetY)
+                ElementStyleRows(
+                    resolvedFont: data.resolvedFrontAuthorFont(), role: .bold,
+                    resolvedColor: data.resolvedFrontAuthorColor(),
+                    font: $data.frontAuthorFont, color: $data.frontAuthorColor)
             }
 
         }

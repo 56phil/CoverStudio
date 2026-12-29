@@ -1,11 +1,10 @@
 import SwiftUI
 
 enum InspectorTab: String, CaseIterable {
-    case fonts  = "Fonts"
-    case setup  = "Setup"
-    case back   = "Back"
-    case spine  = "Spine"
-    case front  = "Front"
+    case setup = "Setup"
+    case back = "Back"
+    case spine = "Spine"
+    case front = "Front"
 
     func next() -> InspectorTab {
         let all = Self.allCases
@@ -35,7 +34,9 @@ struct InspectorView: View {
                         .buttonStyle(PlainButtonStyle())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(selectedTab == tab ? Color.accentColor.opacity(0.15) : Color.clear)
+                        .background(
+                            selectedTab == tab ? Color.accentColor.opacity(0.15) : Color.clear
+                        )
                         .cornerRadius(4)
                 }
             }
@@ -48,9 +49,10 @@ struct InspectorView: View {
                 Group {
                     switch selectedTab {
                     case .setup:
-                        SetupTab(data: $data, projectRoot: projectRoot, onSelectProjectRoot: onSelectProjectRoot)
+                        SetupTab(
+                            data: $data, projectRoot: projectRoot,
+                            onSelectProjectRoot: onSelectProjectRoot)
                     case .front: FrontTab(data: $data, sourceURL: sourceURL)
-                    case .fonts: FontsTab(data: $data)
                     case .spine: SpineTab(data: $data)
                     case .back: BackTab(data: $data, sourceURL: sourceURL)
                     }

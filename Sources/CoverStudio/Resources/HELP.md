@@ -33,10 +33,12 @@ Reload and closing the window close it at once.
 A render that fails shows its error instead of the cover. A failure after a successful
 render keeps the last cover on screen with a banner saying it is stale.
 
-### Fonts
+### Text styles
 
-Title, bold, body, and italic faces, plus the two text colours — one for front-cover
-text, one for back-cover and spine text.
+Every text box — front title, subtitle, and author; blurb, quote, attribution, and bio;
+spine title and author — has its own font and colour picker under its controls. A box
+you never touch keeps the shared default it always used, so an old `cover.md` renders
+exactly as it did.
 
 Font fields take a PostScript or family name, such as `Arial` or `Apple-Chancery`, or
 the path to an `.otf`/`.ttf` file — the file is registered for the run, so a project can
@@ -71,8 +73,8 @@ The front art and the front-cover text.
   crops the overflow; *Stretch* fills exactly; *Fit* shows the whole image and letterboxes
   the rest in the spine colour.
 - **Draw front text** off keeps precomposed art untouched.
-- **Title, subtitle, author.** Text, scale, offsets, and centring, each stored per
-  binding: nudging the hardcover title leaves the paperback's where it was.
+- **Title, subtitle, author.** Text, scale, offsets, centring, font and colour, each
+  stored per binding: nudging the hardcover title leaves the paperback's where it was.
 
 ### Back
 
@@ -80,12 +82,15 @@ Blurb, quote and attribution, author bio, and the author photo.
 
 - Blurb, quote, and bio sizes are points at 300 px/in, stored per binding. `0` means the
   default.
+- Each back-cover block has its own font and colour; the attribution follows the quote
+  until you give it a style of its own.
 - The photo is bottom-aligned to the barcode zone. Circle and square crops can be moved
   with the crop offsets; *Raw* draws the image at its own aspect.
 
 ### Spine
 
-Spine text on or off, the spine colour, the band width, and the title and author offsets.
+Spine text on or off, the spine colour, the band width, and the title and author offsets,
+fonts, and colours.
 
 - The band is fixed in inches, or a percentage of the front cover's width so it keeps its
   proportion across trims. The percentage wins when it is above zero.
@@ -127,7 +132,7 @@ disabled until it finishes. Files are named `<name>.pdf`, `<name>.png`, `<name>.
 - **⌘E** — export cover
 - **⌘G** — show or hide guides
 - **⌘[** / **⌘]** — previous / next inspector tab
-- **⌘1 … ⌘5** — Fonts, Setup, Back, Spine, Front
+- **⌘1 … ⌘4** — Setup, Back, Spine, Front
 - **⌘?** — this help
 
 ## Files CoverStudio writes
